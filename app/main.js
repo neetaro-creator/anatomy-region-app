@@ -3,14 +3,10 @@ import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 document.getElementById('ver').textContent = VERSION;
-// 画質（比較用、追加指示5）: 標準＝data/（約50万面）、高精細＝data_hq/（約2倍）。既定は標準。
-// URL の ?q=hq / ?q=std で選ぶか、「出典・注意」の画面で切り替える。選んだものは端末に覚える（ホーム画面から開いても同じ）。
-const qParam = new URLSearchParams(location.search).get('q');
-if (qParam === 'hq' || qParam === 'std') localStorage.setItem('quality', qParam);
-const HQ = localStorage.getItem('quality') === 'hq';
-const DATA = HQ ? 'data_hq' : 'data';
+// モデルは高精細（約95万面）の1つだけ（依頼者が 2026-12-16 に高精細を基本と決め、簡略版は外した）
+localStorage.removeItem('quality'); // v0.5.0 の画質の切り替えで覚えた値は使わない
 const T0 = performance.now();
 const timing = {};
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -54,8 +50,8 @@ let layer = 0;
 let skinGeo = null;
 
 async function loadLayer(name, onProgress) {
-  const meta = await (await fetch(`${DATA}/${name}.json`)).json();
-  const res = await fetch(`${DATA}/${name}.bin`);
+  const meta = await (await fetch(`data/${name}.json`)).json();
+  const res = await fetch(`data/${name}.bin`);
   const total = +res.headers.get('content-length') || 0;
   const reader = res.body.getReader();
   const chunks = []; let got = 0;
@@ -284,23 +280,12 @@ $('layer').addEventListener('input', (e) => showLayer(+e.target.value));
 $('reset').onclick = () => { stroke = null; drawInk(); clearMarks(); hint(); };
 $('info').onclick = () => $('about').showModal();
 
-// 画質の表示と切り替え。読み込みにかかった時間（この端末で、開いてから）も出す
+// モデルの面の数と、この端末で読み込みにかかった時間（開いてから）を「出典・注意」の画面に出す
 function showQuality() {
   const tris = LAYERS.reduce((s, l) => s + (metas[l] ? metas[l].tris : 0), 0);
   const sec = (ms) => (ms / 1000).toFixed(1) + '秒';
-  $('qNow').textContent = `今：${HQ ? '高精細（2倍）' : '標準'}` +
-    (timing.all ? `・約${Math.round(tris / 10000)}万面。この端末での読み込み：皮膚まで ${sec(timing.skin)}、全部の層まで ${sec(timing.all)}` : '（読み込み中）');
-  $('qStd').classList.toggle('on', !HQ); $('qStd').setAttribute('aria-pressed', !HQ);
-  $('qHq').classList.toggle('on', HQ); $('qHq').setAttribute('aria-pressed', HQ);
-  $('qBadge').hidden = !HQ;
+  $('qNow').textContent = timing.all ? `約${Math.round(tris / 10000)}万面。この端末での読み込み：皮膚まで ${sec(timing.skin)}、全部の層まで ${sec(timing.all)}` : '読み込み中';
 }
-function setQuality(q) {
-  if ((q === 'hq') === HQ) return;
-  localStorage.setItem('quality', q);
-  location.replace(location.pathname + '?q=' + q);
-}
-$('qStd').onclick = () => setQuality('std');
-$('qHq').onclick = () => setQuality('hq');
 showQuality();
 window.__app = { timing, camera, controls, view, renderer, scene, showLayer }; // 点検用（画面の比べ・読み込み時間の測定）
 

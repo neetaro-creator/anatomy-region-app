@@ -1,7 +1,7 @@
-"""BodyParts3D 4.0 の OBJ から、スマホ向けの軽いモデル（層ごとの .bin と .json）を作る。
+"""BodyParts3D 4.0 の OBJ から、スマホ向けのモデル（層ごとの .bin と .json）を作る。
 
 使い方（Git Bash）:
-    python -X utf8 tools/build_model.py <BodyParts3D を展開したフォルダ>
+    python -X utf8 tools/build_model.py <BodyParts3D を展開したフォルダ> [倍率=2] [書き出す先=data/]
 
 <フォルダ> には次を置いておく（https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html）:
     isa/isa_BP3D_4.0_obj_99/*.obj   （isa_BP3D_4.0_obj_99.zip を展開）
@@ -20,10 +20,11 @@ import numpy as np
 import fast_simplification
 
 SRC = sys.argv[1]
-# 2つ目の引数: 面数の倍率（既定 1）。1 以外のときは data_hq/ に書き、目印（landmarks.json）は書かない
-# （判定は軽い版と同じ目印を使う。追加指示5の「2倍版」: python -X utf8 tools/build_model.py <フォルダ> 2）
-SCALE = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data' if SCALE == 1 else 'data_hq')
+# 2つ目の引数: 面数の倍率（既定 2＝今の公開版の高精細、約95万面。2026-12-16 に依頼者が高精細を基本と決めた）
+# 3つ目の引数: 書き出す先（既定はこのリポジトリの data/）
+# 判定に使う目印（landmarks.json）は、倍率に関係なく、v0.1.0 からの細かさ（倍率 1）の骨から作る（判定を変えないため）
+SCALE = float(sys.argv[2]) if len(sys.argv) > 2 else 2.0
+OUT = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')
 OBJDIR = os.path.join(SRC, 'isa', 'isa_BP3D_4.0_obj_99')
 
 
@@ -318,7 +319,7 @@ write_layer('organ', organ_parts)
 
 # ---- 目印（部位の判定に使う）----
 if SCALE != 1:
-    sys.exit(0)
+    bone_parts = per_part(bones, 140000, 160)
 lm = {'offset': OFF.tolist(), 'bones': []}
 for m, v, f in bone_parts:
     p = v - OFF

@@ -1,4 +1,4 @@
-# 3D 部位名称アプリ — 試作 v0.5.0
+# 3D 部位名称アプリ — 試作 v0.6.0
 
 体の部位の名前と、傷や痛みなどの場所を医学的に正しい日本語で言い表す方法を確かめるための、iPhone の Safari で動く 3D の人体ビューアです。モデルは成人男性 1 体です。**参考表示の試作**で、名称の判定は医師・指導者の確認を受けていません。
 
@@ -17,7 +17,6 @@
 | 「線でなぞって表現を作る」 | なぞった線から「左大腿部前面から左膝部を経て左下腿部前面にかけて（長さ 約39cm）」のような文と、その読み（別の行）を作る |
 | 正面・背面・頭部 | ボタンで、全身の正面・全身の背面・頭部の拡大（正面から）に移る |
 | 層を変えても残る | 打った点・なぞった線と結果の文は、層を切り替えても消えない |
-| 画質（比較用） | 「出典・注意」の画面で 標準（約49万面）／高精細（約95万面、2倍）を切り替え。既定は標準。URL の `?q=hq`（高精細）・`?q=std`（標準）でも選べる。選んだものは端末に覚える |
 | 点・線を消す | 点・線と結果の文を消して、最初の案内に戻す |
 
 ## 起動のしかた
@@ -26,9 +25,8 @@
 
 ## フォルダ
 - `index.html`・`app/`（main.js＝画面と操作、regions.js＝部位名の判定、style.css）・`sw.js`（端末への保存）
-- `data_hq/`: 高精細（面の数が約2倍）の層ごとのモデル。合計 約9.5MB。目印と読みは `data/` のものを使う
-- `docs/compare/`: 標準と高精細の見た目の比べ（同じ視点の画面）
-- `data/`: 層ごとのモデル（`*.bin`＝位置と面、`*.json`＝部品の名前）と `landmarks.json`（判定に使う骨の目印）。合計 約5MB
+- `docs/compare/`: v0.5.0 で比べた、簡略版（約49万面）と今のモデル（約95万面）の見た目（同じ視点の画面）
+- `data/`: 層ごとのモデル（`*.bin`＝位置と面、`*.json`＝部品の名前。約95万面、合計 約9.5MB、Pages の圧縮後に送る量 約5.2MB）と `landmarks.json`（判定に使う骨の目印）
 - `vendor/three/`: three.js r187（MIT）
 - `app/reading.js`: 読み仮名（慣用の読みの辞書＋BodyParts3D の読み）
 - `icons/`: ホーム画面のアイコン（apple-touch-icon 180、192、512、maskable 512）。`tools/make_icons.py` で `data/skin.bin` から作る
@@ -39,7 +37,7 @@
 ## data/ を作り直すとき
 1. https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html から `isa_BP3D_4.0_obj_99.zip`（136MB）、`isa_element_parts.txt`、`partof_element_parts.txt`、`isa_parts_list.txt`、`partof_parts_list.txt` を取り、zip を `<フォルダ>/isa/` に展開します。
 2. `pip install numpy trimesh fast-simplification`
-3. `python -X utf8 tools/build_model.py <フォルダ>`（高精細は `python -X utf8 tools/build_model.py <フォルダ> 2` で `data_hq/` に書きます）
+3. `python -X utf8 tools/build_model.py <フォルダ>`（面の数は既定で 2倍＝今の約95万面。判定の目印は、v0.1.0 からの細かさの骨から作るので変わりません）
 
 ## 版を上げるとき
 `app/main.js` の `VERSION`、`sw.js` の `CACHE`、`index.html` と `manifest.webmanifest` のアイコンの `?v=` を同じ値に上げます（端末に古い版や古いアイコンが残らないように）。版は画面の「出典・注意」に出ます。
