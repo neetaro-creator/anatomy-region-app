@@ -10,6 +10,8 @@
   - CC BY 4.0 の本文: https://creativecommons.org/licenses/by/4.0/
 - 日本語名: 同じ配布物の `isa_parts_list.txt`・`partof_parts_list.txt`（kanji 列）。左右・番号・〜頭・〜部の名前は、`tools/build_model.py` の規則で英語名から組み立てたものがあります（例: `Right fourth rib` → `右第4肋骨`）。
 
+- 読み仮名: `data/yomi_bp3d.json` は同じ名前一覧の kana 列から取り出したものです（`tools/build_yomi.py`）。アプリでは、慣用の読みの手書きの辞書（`app/reading.js`）を優先し、BodyParts3D の読みで足りない語を補います（例: 一覧の「尺骨＝しゃくこつ」は、慣用の「しゃっこつ」に直して出しています）。
+
 ### 改変の内容（CC BY 4.0 の「変更したことの表示」）
 `tools/build_model.py` で次のように変えています。
 1. 形の簡略化: 頂点を減らしました（fast-simplification。皮膚 7万面、骨 約15万面、筋 約21万面、臓器 約6.5万面）。

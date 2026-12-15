@@ -108,15 +108,14 @@ export function classify(ix, p, n, opts = {}) {
     const seg = m[1], fing = m[2], F = FINGER[fing];
     const toe = /toe/.test(fing);
     const thumbLike = fing === 'thumb' || fing === 'big toe';
-    const fv = toe ? (n[1] > 0.4 ? '背側' : n[1] < -0.4 ? '底側' : (n[0] * s > 0 ? '外側（腓側）' : '内側（脛側）'))
-      : handFace(n, s);
+    const fv = toe ? toeFace(n, s) : handFace(n, s);
     const J = (name, full) => R({ name: `${S}${F}${name}関節部`, face: fv, note: full, system: 'joint' });
     if (seg === 'proximal' && t < 0.2) return toe ? J('MTP', '中足趾節関節') : J('MP', '中手指節関節');
     if (thumbLike) {
       if ((seg === 'proximal' && t > 0.8) || (seg === 'distal' && t < 0.25)) return J('IP', '趾節間関節・指節間関節（母指・母趾は IP 関節が1つ）');
     } else {
-      if ((seg === 'proximal' && t > 0.8) || (seg === 'middle' && t < 0.2)) return J('PIP', toe ? '近位趾節間関節' : '近位指節間関節');
-      if ((seg === 'middle' && t > 0.8) || (seg === 'distal' && t < 0.25)) return J('DIP', toe ? '遠位趾節間関節' : '遠位指節間関節');
+      if ((seg === 'proximal' && t > 0.78) || (seg === 'middle' && t < 0.25)) return J('PIP', toe ? '近位趾節間関節' : '近位指節間関節');
+      if ((seg === 'middle' && t > 0.72) || (seg === 'distal' && t < 0.3)) return J('DIP', toe ? '遠位趾節間関節' : '遠位指節間関節');
     }
     if (seg === 'distal' && t > 0.6) return R({ name: `${S}${F}${toe ? '趾尖部' : '指尖部'}`, face: fv, note: `${toe ? '末節' : '末節'}の先（指先）` });
     const segJa = { proximal: '基節部', middle: '中節部', distal: '末節部' }[seg];
@@ -135,17 +134,17 @@ export function classify(ix, p, n, opts = {}) {
   }
   if ((m = base.match(/^(\w+) metatarsal bone$/))) {
     const k = ORDW[m[1]];
-    if (t > 0.82) return R({ name: `${S}${['', '母趾', '第2趾', '第3趾', '第4趾', '第5趾'][k]}MTP関節部`, face: footFace(n, s), note: '中足趾節関節', system: 'joint' });
-    return R({ name: footName(S, n, s), face: footFace(n, s), note: `${ORD[k]}中足骨の上（中足部）` });
+    if (t > 0.82) return R({ name: `${S}${['', '母趾', '第2趾', '第3趾', '第4趾', '第5趾'][k]}MTP関節部`, face: toeFace(n, s), note: '中足趾節関節', system: 'joint' });
+    return R({ name: footName(S, n, s), face: footEdge(n, s), note: `${ORD[k]}中足骨の上（中足部）` });
   }
   if (/^(talus)$/.test(base)) return ankle(S, n, s);
   if (/^calcaneus$/.test(base)) {
-    if (n[1] < -0.5) return R({ name: `${S}足底部`, face: '踵の下', note: '踵部の足底面' });
+    if (n[1] < -0.5) return R({ name: `${S}足底部`, note: '踵部の足底面（かかとの下）' });
     if (n[2] < -0.3) return R({ name: `${S}踵部` });
     return ankle(S, n, s, '踵骨の側面');
   }
   if (/navicular bone of foot|cuboid|cuneiform|sesamoid bone of foot/.test(base)) {
-    return R({ name: footName(S, n, s), face: footFace(n, s), note: '足根部〜中足部' });
+    return R({ name: footName(S, n, s), face: footEdge(n, s), note: '足根部〜中足部' });
   }
 
   // ---- 上肢 ----
@@ -162,14 +161,14 @@ export function classify(ix, p, n, opts = {}) {
   if (base === 'clavicle') return R({ name: `${S}鎖骨部`, face: f === 'back' ? '後面' : '', note: '鎖骨の上' });
   if (base === 'scapula') {
     if (n[2] > 0.3 || p[1] > L.clavY - 10) return R({ name: `${S}肩部`, face: '上面', note: '肩峰の周り（要確認）' });
-    return R({ name: `${S}肩甲部`, face: '背面' });
+    return R({ name: `${S}肩甲部` });
   }
 
   // ---- 下肢 ----
   if (base === 'femur') {
     if (t < 0.13) {
       if (f === 'lat') return R({ name: `${S}大転子部`, face: '外側', note: '股関節の外側', system: 'joint' });
-      if (f === 'back') return R({ name: `${S}殿部`, face: '下部' });
+      if (f === 'back') return R({ name: `${S}殿部`, note: '殿部の下部' });
       return R({ name: `${S}鼠径部`, face: '', note: '大腿の付け根（前面）' });
     }
     if (t > 0.86) return knee(S, f);
@@ -224,6 +223,16 @@ function armFace(f) {
 function limbFace(f) {
   return { front: '前面', back: '後面', lat: '外側', med: '内側' }[f];
 }
+function toeFace(n, s) {
+  if (n[1] > 0.4) return '背側';
+  if (n[1] < -0.4) return '底側';
+  return n[0] * s > 0 ? '外側（腓側）' : '内側（脛側）';
+}
+// 足背部・足底部と名前で言ったときは面を重ねない。側面のときだけ縁を言う
+function footEdge(n, s) {
+  if (Math.abs(n[1]) > 0.35) return '';
+  return n[0] * s > 0 ? '外側縁（小趾側）' : '内側縁（母趾側）';
+}
 function footFace(n, s) {
   if (n[1] > 0.35) return '足背';
   if (n[1] < -0.35) return '足底';
@@ -259,7 +268,7 @@ function trunk(ix, p, n, b, opts) {
   const front = n[2] > 0.35, back = n[2] < -0.35;
   // 恥骨結合より下（股のあいだ）
   if (y < L.pubis - 5) {
-    if (back && Math.abs(x) > 30) return R({ name: `${S}殿部`, face: '下部', note: '殿溝のあたり（要確認）' });
+    if (back && Math.abs(x) > 30) return R({ name: `${S}殿部`, note: '殿部の下部・殿溝のあたり（要確認）' });
     if (Math.abs(x) < 30) return R({ name: '会陰部・陰部', note: '要確認' });
     return R({ name: `${S}大腿部`, face: '内側', level: '近位', note: '大腿の付け根の内側' });
   }
@@ -278,7 +287,7 @@ function trunk(ix, p, n, b, opts) {
     if (y >= L.subcostal) nine = col === 'mid' ? '心窩部（上胃部）' : `${S}季肋部（下肋部）`;
     else if (y >= L.intertubercular) nine = col === 'mid' ? '臍部' : `${S}側腹部`;
     else nine = col === 'mid' ? '下腹部（恥骨部）' : `${S}鼠径部（腸骨部）`;
-    const four = `${x > 0 ? '左' : '右'}${y > L.umb ? '上' : '下'}腹部`;
+    const four = Math.abs(x) < 12 ? `${y > L.umb ? '上' : '下'}腹部の正中` : `${x > 0 ? '左' : '右'}${y > L.umb ? '上' : '下'}腹部`;
     return R({ name: nine, also: `4区分では ${four}`, note: '腹部9区分（鎖骨中線と、肋骨下縁・腸骨稜結節を結ぶ線で分ける）', system: 'abdomen' });
   }
   // 背面
@@ -329,27 +338,33 @@ function isBreast(ix, p) {
 
 // 名称を1行に（「左大腿部前面」など）
 export function label(r) {
-  let s = r.name;
-  if (r.face && !/[（]/.test(r.face) && !/^(上面|下部|背面)$/.test(r.face)) s += r.face;
-  else if (r.face) s += ' ' + r.face;
-  return s;
+  return r.name + (r.face || '');
 }
 
 // 線でなぞった点の判定の並びから表現文を作る
+// 始点は面まで言い（例：左大腿部内側）、途中は部位の大きな名前だけにまとめる（膝蓋部・膝窩・膝部 → 膝部）。
+const FAMILY = [[/(膝蓋部|膝窩|膝部)$/, '膝部'], [/(肘窩|肘頭部|肘部)$/, '肘部'], [/(季肋部|心窩部|臍部|側腹部|下腹部|鼠径部)$/, null]];
+function family(r) {
+  const n = r.name.replace(/（[^）]*）/g, '');
+  for (const [re, f] of FAMILY) if (re.test(n)) return f ? n.replace(re, f) : n;
+  return n;
+}
+const clean = (t) => t.replace(/\s*（[^）]*）/g, '').replace(/\s+/g, '');
 export function phrase(results, lengthMm) {
-  const seq = [];
-  for (const r of results) {
-    const l = label(r).replace(/\s*（[^）]*）/g, '').replace(/\s+/g, '');
-    if (!seq.length || seq[seq.length - 1] !== l) seq.push(l);
+  if (!results.length) return '';
+  const start = clean(label(results[0]));
+  const last = results[results.length - 1];
+  const end = clean(label(last));
+  const startFam = family(results[0]), endFam = family(last);
+  const via = [];
+  for (const r of results.slice(1, -1)) {
+    const f = family(r);
+    if (f !== startFam && f !== endFam && !via.includes(f)) via.push(f);
   }
-  // 行ったり来たりした短いゆれを除く
-  const uniq = seq.filter((v, i) => seq.indexOf(v) === i);
   const cm = Math.round(lengthMm / 10);
   const size = cm > 0 ? `（長さ 約${cm}cm）` : '';
-  if (!uniq.length) return '';
-  if (uniq.length === 1) return `${uniq[0]}に${size}`;
-  const via = uniq.slice(1, -1);
-  if (via.length === 0) return `${uniq[0]}から${uniq[uniq.length - 1]}にかけて${size}`;
-  if (via.length <= 2) return `${uniq[0]}から${via.join('・')}を経て${uniq[uniq.length - 1]}にかけて${size}`;
-  return `${uniq[0]}から${uniq[uniq.length - 1]}にかけて${size}（途中 ${via.length} 部位）`;
+  if (startFam === endFam && !via.length) return start === end ? `${start}${size}` : `${start}から${end}にかけて${size}`;
+  if (!via.length) return `${start}から${end}にかけて${size}`;
+  if (via.length <= 2) return `${start}から${via.join('・')}を経て${end}にかけて${size}`;
+  return `${start}から${end}にかけて${size}（途中 ${via.length} 部位）`;
 }

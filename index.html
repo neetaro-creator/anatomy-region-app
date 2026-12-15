@@ -16,11 +16,13 @@
 <body>
 <div id="stage"><canvas id="c"></canvas><svg id="ink"></svg>
   <div id="loading">モデルを読み込んでいます… <span id="prog"></span></div>
+  <div id="credit">3D: BodyParts3D © DBCLS, CC BY 4.0（改変）</div>
   <div id="sexnote" hidden>女性の外形は、男性モデルを簡易に変形した仮のものです（内部は男性のまま）</div>
 </div>
 
 <section id="result" aria-live="polite">
   <div id="rname">人体をタップすると、部位の名前が出ます</div>
+  <div id="ryomi"></div>
   <div id="rdetail">1本指で回す・2本指で拡大と移動</div>
 </section>
 
@@ -53,6 +55,8 @@
   <p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.<br>
   <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" target="_blank" rel="noopener">https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html</a><br>
   改変：形を簡略化（頂点を減らす）し、座標を変換し、皮膚・筋肉・臓器・骨格の層にまとめ直しました。肺は元データに実質の形が無いため、気管支と肺血管の外形（凸包）で近似しています。女性の外形は男性の皮膚を簡易に変形したもので、解剖学的に正確ではありません。日本語名の一部は、元データの名前から規則で作りました。</p>
+  <h3>読み仮名</h3>
+  <p>部位名の読み（ひらがな）は、慣用の読みの辞書（アプリの中）と、BodyParts3D の名前一覧の読みから自動で付けています。「読み要確認」と出た語は、読みが分かれるか確かめきれていない語です。</p>
   <p>表示ライブラリ：three.js（MIT License）</p>
   <p class="ver">版 <span id="ver"></span></p>
   <form method="dialog"><button class="plain">閉じる</button></form>

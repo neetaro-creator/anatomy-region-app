@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { buildIndex, classify, label, phrase, breastCenters } from './regions.js';
+import { reading, setBp3d } from './reading.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 document.getElementById('ver').textContent = VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 const $ = (id) => document.getElementById(id);
+// iPhone の Safari で、2本指の操作がページ全体の拡大にならないようにする（3D の拡大はアプリの中で行う）
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -129,7 +132,7 @@ function applySex() {
 }
 
 // ---- 層 ----
-function showLayer(i) {
+function showLayer(i, keepText = false) {
   layer = i;
   $('layerName').textContent = LAYER_JA[i];
   $('layer').setAttribute('aria-valuetext', LAYER_JA[i]);
@@ -139,7 +142,11 @@ function showLayer(i) {
   groups.bone.children.forEach((m) => (m.material = mats.bone));
   if (L === 'muscle') groups.bone.visible = true;
   if (L === 'organ') { groups.bone.visible = true; groups.bone.children.forEach((m) => (m.material = mats.boneGhost)); }
-  if (!metas[L]) $('rdetail').textContent = `${LAYER_JA[i]}の層を読み込んでいます…`;
+  if (keepText) { if (/読み込んでいます/.test($('rdetail').textContent)) $('rdetail').textContent = ''; return; }
+  $('rname').classList.remove('long');
+  $('rname').textContent = `${LAYER_JA[i]}の層：${L === 'skin' ? '体の表面をタップすると、部位の名前が出ます' : 'タップすると、部品の名前と場所が出ます'}`;
+  $('ryomi').textContent = '';
+  $('rdetail').textContent = metas[L] ? '' : `${LAYER_JA[i]}の層を読み込んでいます…`;
   clearMarks();
 }
 function pickables() {
@@ -187,13 +194,13 @@ function describe(h) {
     main = label(r);
   } else {
     main = part.ja;
-    lines.push(`場所：${label(r)}`);
+    lines.push(`場所：${label(r)}（${reading(label(r)).yomi}）`);
     if (part.approx) lines.push('<span class="warn">肺の形は近似（元データに肺の実質が無いため）</span>');
   }
   if (L === 'skin') {
     if (r.level) lines.push(`${r.level}1/3（${r.level === '近位' ? '体幹に近い側' : r.level === '遠位' ? '体幹から遠い側' : '真ん中'}）`);
     if (r.note) lines.push(r.note.replace('要確認', '<span class="warn">要確認</span>'));
-    if (r.also) lines.push(r.also);
+    if (r.also) { const f = r.also.replace('4区分では ', ''); lines.push(`4区分では ${f}（${reading(f).yomi}）`); }
   } else if (r.note && /関節/.test(r.note)) lines.push(r.note);
   return { main, detail: lines.join('　') };
 }
@@ -209,7 +216,16 @@ function showTap(h) {
   }
   const d = describe(h);
   $('rname').textContent = d.main;
+  $('rname').classList.remove('long');
+  showYomi(d.main);
   $('rdetail').innerHTML = d.detail || '&nbsp;';
+}
+
+// 読み仮名（ひらがな）。読めない字は「？」、読みが分かれる語は「読み要確認」と出す
+function showYomi(text) {
+  const y = reading(text);
+  const warn = y.unknown.length || y.check.length ? ' <span class="warn">（読み要確認：' + [...new Set([...y.check, ...y.unknown])].join('・') + '）</span>' : '';
+  $('ryomi').innerHTML = y.yomi ? `よみ：${y.yomi}${warn}` : '';
 }
 
 // ---- 操作 ----
@@ -222,6 +238,7 @@ function setMode(m) {
   $('mLine').classList.toggle('on', m === 'line'); $('mLine').setAttribute('aria-pressed', m === 'line');
   controls.enableRotate = m === 'tap';
   $('rname').textContent = m === 'line' ? '1本指で傷の範囲をなぞってください' : '人体をタップすると、部位の名前が出ます';
+  $('ryomi').textContent = '';
   $('rdetail').textContent = m === 'line' ? '2本指で拡大・移動はできます。回すときは「回す・点で示す」に戻します' : '1本指で回す・2本指で拡大と移動';
 }
 $('mTap').onclick = () => setMode('tap');
@@ -276,7 +293,7 @@ function finishStroke() {
   const hits = [];
   for (let i = 0; i < samp.length; i += step) { const h = hitAt(samp[i][0], samp[i][1]); if (h) hits.push(h); }
   const last = hitAt(...samp[samp.length - 1]); if (last) hits.push(last);
-  if (hits.length < 2) { $('rname').textContent = '体の上をなぞってください'; $('rdetail').textContent = ''; return; }
+  if (hits.length < 2) { $('ryomi').textContent = ''; $('rname').textContent = '体の上をなぞってください'; $('rdetail').textContent = ''; return; }
   let mm = 0;
   for (let i = 1; i < hits.length; i++) { const d = hits[i].point.distanceTo(hits[i - 1].point); if (d < 80) mm += d; }
   const res = hits.map((h) => {
@@ -290,7 +307,10 @@ function finishStroke() {
   line.renderOrder = 10;
   marks.add(line);
   dot(hits[0].point); dot(hits[hits.length - 1].point);
-  $('rname').textContent = phrase(res, mm);
+  const ph = phrase(res, mm);
+  $('rname').textContent = ph;
+  $('rname').classList.toggle('long', ph.length > 22);
+  showYomi(ph);
   const seen = []; res.forEach((r) => { const l = label(r); if (!seen.includes(l)) seen.push(l); });
   $('rdetail').innerHTML = `通った部位：${seen.join(' → ')}<br>長さは身長約172cmのモデルの上の長さ（参考）`;
 }
@@ -327,6 +347,7 @@ renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, came
   try {
     const lm = await (await fetch('data/landmarks.json')).json();
     ix = buildIndex(lm);
+    setBp3d(await (await fetch('data/yomi_bp3d.json')).json());
     await loadLayer('skin', (r) => ($('prog').textContent = Math.round(r * 100) + '%'));
     makeFemale();
     $('loading').hidden = true;
@@ -334,7 +355,7 @@ renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, came
     setMode('tap');
     for (const l of ['muscle', 'bone', 'organ']) {
       await loadLayer(l);
-      if (LAYERS[layer] === l || (l === 'bone' && layer > 0)) showLayer(layer);
+      if (LAYERS[layer] === l || (l === 'bone' && layer > 0)) showLayer(layer, true);
     }
   } catch (err) {
     $('loading').textContent = '読み込みに失敗しました：' + err.message;

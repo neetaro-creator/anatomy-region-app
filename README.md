@@ -1,4 +1,4 @@
-# 3D 部位名称アプリ（救急の部位表現）— 試作 v0.1.0
+# 3D 部位名称アプリ（救急の部位表現）— 試作 v0.2.0
 
 救急の現場で、傷や痛みの場所を医学的に正しい日本語で言えるよう練習するための、iPhone の Safari で動く 3D の人体ビューアです。**参考表示の試作**で、名称の判定は医師・指導者の確認を受けていません。
 
@@ -12,9 +12,9 @@
 |---|---|
 | 1本指でなぞる | 人体を回す（左右は 360°） |
 | 2本指 | ピンチで拡大・縮小、2本指で移動 |
-| タップ | その場所の部位名（例: 左大腿部前面・近位1/3、右示指PIP関節部、臍部〈4区分では左下腹部〉） |
+| タップ | その場所の部位名と読み仮名（例: 右下腹部〈みぎかふくぶ〉、左大腿部前面・近位1/3、右示指PIP関節部、臍部〈4区分では左下腹部〉） |
 | 層のつまみ | 皮膚 → 筋肉 → 臓器 → 骨格。筋・骨・臓器はタップした部品の名前（例: 左大腿直筋、右第6肋骨）と、その場所の部位名 |
-| 「線でなぞって表現を作る」 | なぞった線から「左大腿部内側から左膝部内側にかけて（長さ 約18cm）」のような文を作る |
+| 「線でなぞって表現を作る」 | なぞった線から「左大腿部前面から左膝部を経て左下腿部前面にかけて（長さ 約39cm）」のような文と、その読み（別の行）を作る |
 | 男性・女性（仮） | 女性は男性モデルの簡易変形（仮。内部は男性のまま） |
 
 ## 起動のしかた
@@ -25,7 +25,9 @@
 - `index.html`・`app/`（main.js＝画面と操作、regions.js＝部位名の判定、style.css）・`sw.js`（端末への保存）
 - `data/`: 層ごとのモデル（`*.bin`＝位置と面、`*.json`＝部品の名前）と `landmarks.json`（判定に使う骨の目印）。合計 約5MB
 - `vendor/three/`: three.js r187（MIT）
-- `tools/build_model.py`: BodyParts3D の OBJ から `data/` を作る道具。`tools/test_regions.mjs`: 判定の試験（`node tools/test_regions.mjs`）
+- `app/reading.js`: 読み仮名（慣用の読みの辞書＋BodyParts3D の読み）
+- `tools/build_model.py`: BodyParts3D の OBJ から `data/` を作る道具。`tools/build_yomi.py`: 読みの辞書 `data/yomi_bp3d.json` を作る道具
+- 見返しの試験: `node tools/review_regions.mjs`（左右・近位/遠位・内側/外側・関節名・腹部区分の 49 項目）、`node tools/review_yomi.mjs`（全部の名前の読み。読めない字と要確認の語を出す）、`node tools/test_regions.mjs`（皮膚の頂点ごとの判定の分布）
 
 ## data/ を作り直すとき
 1. https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html から `isa_BP3D_4.0_obj_99.zip`（136MB）、`isa_element_parts.txt`、`partof_element_parts.txt`、`isa_parts_list.txt`、`partof_parts_list.txt` を取り、zip を `<フォルダ>/isa/` に展開します。
