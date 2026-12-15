@@ -20,7 +20,10 @@ import numpy as np
 import fast_simplification
 
 SRC = sys.argv[1]
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')
+# 2つ目の引数: 面数の倍率（既定 1）。1 以外のときは data_hq/ に書き、目印（landmarks.json）は書かない
+# （判定は軽い版と同じ目印を使う。追加指示5の「2倍版」: python -X utf8 tools/build_model.py <フォルダ> 2）
+SCALE = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data' if SCALE == 1 else 'data_hq')
 OBJDIR = os.path.join(SRC, 'isa', 'isa_BP3D_4.0_obj_99')
 
 
@@ -269,7 +272,7 @@ def write_layer(layer, parts):
 os.makedirs(OUT, exist_ok=True)
 
 # 皮膚
-v, f = simplify(sv, sf, 70000)
+v, f = simplify(sv, sf, int(70000 * SCALE))
 write_layer('skin', [({'id': SKIN_ID, 'fma': 'FMA7163', 'en': 'skin', 'ja': '皮膚', 'kana': 'ひふ'}, v, f)])
 
 
@@ -288,9 +291,9 @@ def per_part(files, total_budget, min_tris):
     return out
 
 
-bone_parts = per_part(bones, 140000, 160)
+bone_parts = per_part(bones, int(140000 * SCALE), int(160 * SCALE))
 write_layer('bone', bone_parts)
-write_layer('muscle', per_part(muscles, 200000, 120))
+write_layer('muscle', per_part(muscles, int(200000 * SCALE), int(120 * SCALE)))
 
 organ_parts = []
 for fma, ja, col in ORGANS:
@@ -309,11 +312,13 @@ for fma, ja, col in ORGANS:
         h = trimesh.Trimesh(v, f, process=False).convex_hull
         v, f = np.asarray(h.vertices), np.asarray(h.faces)
         approx = True
-    nv, nf = simplify(v, f, 9000 if ja in ('脳', '肝臓', '右肺', '左肺', '小腸', '大腸', '心臓') else 3000)
+    nv, nf = simplify(v, f, int(SCALE * (9000 if ja in ('脳', '肝臓', '右肺', '左肺', '小腸', '大腸', '心臓') else 3000)))
     organ_parts.append(({'id': fma, 'fma': fma, 'en': '', 'ja': ja, 'kana': '', 'color': col, 'approx': approx}, nv, nf))
 write_layer('organ', organ_parts)
 
 # ---- 目印（部位の判定に使う）----
+if SCALE != 1:
+    sys.exit(0)
 lm = {'offset': OFF.tolist(), 'bones': []}
 for m, v, f in bone_parts:
     p = v - OFF
