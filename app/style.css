@@ -14,7 +14,7 @@ body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; 
 .seg { display: flex; border: 1px solid #4a5a6c; border-radius: 9px; overflow: hidden; flex: 1; }
 .seg.small { flex: 0 0 auto; }
 .seg button { flex: 1; background: #1a2129; color: #cfd8e3; border: 0; padding: 10px 6px; font-size: 14px; }
-.seg.small button { padding: 8px 9px; font-size: 13px; }
+.seg.small button { padding: 8px 7px; font-size: 13px; white-space: nowrap; }
 .seg button.on { background: #3d6b99; color: #fff; font-weight: 700; }
 .seg button + button { border-left: 1px solid #4a5a6c; }
 .plain { background: #1a2129; color: #cfd8e3; border: 1px solid #4a5a6c; border-radius: 8px; padding: 8px 8px; font-size: 13px; }
@@ -33,5 +33,6 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 #ryomi:empty { display: none; }
 #rname.long { font-size: 18px; }
 #controls { flex: 0 0 auto; }
+#viewTag { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); font-size: 14px; font-weight: 700; color: #fff; background: rgba(16,21,27,.75); border: 1px solid #5d9bd5; border-radius: 6px; padding: 3px 10px; pointer-events: none; }
 #credit { position: absolute; right: 6px; bottom: 4px; font-size: 11px; color: #9fb0c2; pointer-events: none; }
 button, input { touch-action: manipulation; }

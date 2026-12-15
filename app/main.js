@@ -3,7 +3,7 @@ import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 document.getElementById('ver').textContent = VERSION;
 // モデルは約95万面の1つだけ（2026-12-16 に依頼者が決め、軽い版と画質の切り替えは外した）
 localStorage.removeItem('quality'); // v0.5.0 の画質の切り替えで覚えた値は使わない
@@ -303,23 +303,37 @@ function fitDist(hMm, wMm) {
   const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   return Math.max(hMm / 2 / t, wMm / 2 / t / (w / h));
 }
+// 手：手のひら側（正面）から、手首から指先までが入る近さ。押すたびに 右手 → 左手 → 右手 と替わる
+const HAND = { right: new THREE.Vector3(-292, 805, 50), left: new THREE.Vector3(292, 805, 50) };
+let handSide = null, tagTimer = 0;
+function viewTag(text) {
+  $('viewTag').textContent = text; $('viewTag').hidden = false;
+  clearTimeout(tagTimer); tagTimer = setTimeout(() => ($('viewTag').hidden = true), 2500);
+}
 function view(v = 'front') {
   let target = TARGET, d = fitDist(1900, 800);
+  if (v === 'hand') {
+    handSide = handSide === 'right' ? 'left' : 'right';
+    target = HAND[handSide];
+    d = fitDist(260, 220);
+    viewTag(handSide === 'right' ? '右手（手のひら側）' : '左手（手のひら側）');
+  } else handSide = null;
   if (v === 'head') {
     const top = skinGeo ? (skinGeo.computeBoundingBox(), skinGeo.boundingBox.max.y) : 1720;
     target = new THREE.Vector3(0, top - 130, 0);
     d = fitDist(340, 260);
   }
   controls.target.copy(target);
-  camera.position.set(0, target.y, (v === 'back' ? -1 : 1) * d);
+  camera.position.set(target.x, target.y, target.z + (v === 'back' ? -1 : 1) * d);
   controls.update();
-  for (const [id, k] of [['vFront', 'front'], ['vBack', 'back'], ['vHead', 'head']]) { $(id).classList.toggle('on', k === v); $(id).setAttribute('aria-pressed', k === v); }
+  for (const [id, k] of [['vFront', 'front'], ['vBack', 'back'], ['vHead', 'head'], ['vHand', 'hand']]) { $(id).classList.toggle('on', k === v); $(id).setAttribute('aria-pressed', k === v); }
 }
 $('vFront').onclick = () => view('front');
 $('vBack').onclick = () => view('back');
 $('vHead').onclick = () => view('head');
+$('vHand').onclick = () => view('hand');
 // 回したり拡大したりしたら、どのボタンの視点でもなくなる
-controls.addEventListener('start', () => { for (const id of ['vFront', 'vBack', 'vHead']) { $(id).classList.remove('on'); $(id).setAttribute('aria-pressed', false); } });
+controls.addEventListener('start', () => { handSide = null; for (const id of ['vFront', 'vBack', 'vHead', 'vHand']) { $(id).classList.remove('on'); $(id).setAttribute('aria-pressed', false); } });
 
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
