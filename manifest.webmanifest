@@ -1,2 +1,2 @@
-{ "name": "3D 部位名称（救急の部位表現）", "short_name": "部位名称", "start_url": "./", "display": "standalone",
+{ "name": "3D 部位名称", "short_name": "部位名称", "start_url": "./", "display": "standalone",
   "background_color": "#000000", "theme_color": "#000000", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
