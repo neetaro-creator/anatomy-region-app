@@ -3,7 +3,7 @@ import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 document.getElementById('ver').textContent = VERSION;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 

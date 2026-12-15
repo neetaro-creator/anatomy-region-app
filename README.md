@@ -1,4 +1,4 @@
-# 3D 部位名称アプリ — 試作 v0.3.0
+# 3D 部位名称アプリ — 試作 v0.4.0
 
 体の部位の名前と、傷や痛みなどの場所を医学的に正しい日本語で言い表す方法を確かめるための、iPhone の Safari で動く 3D の人体ビューアです。モデルは成人男性 1 体です。**参考表示の試作**で、名称の判定は医師・指導者の確認を受けていません。
 
@@ -28,6 +28,8 @@
 - `data/`: 層ごとのモデル（`*.bin`＝位置と面、`*.json`＝部品の名前）と `landmarks.json`（判定に使う骨の目印）。合計 約5MB
 - `vendor/three/`: three.js r187（MIT）
 - `app/reading.js`: 読み仮名（慣用の読みの辞書＋BodyParts3D の読み）
+- `icons/`: ホーム画面のアイコン（apple-touch-icon 180、192、512、maskable 512）。`tools/make_icons.py` で `data/skin.bin` から作る
+- `99_退避/`: 使わなくなったファイル（v0.3.0 までの文字のアイコン）
 - `tools/build_model.py`: BodyParts3D の OBJ から `data/` を作る道具。`tools/build_yomi.py`: 読みの辞書 `data/yomi_bp3d.json` を作る道具
 - 見返しの試験: `node tools/review_regions.mjs`（左右・近位/遠位・内側/外側・関節名・腹部区分の 49 項目）、`node tools/review_yomi.mjs`（全部の名前の読み。読めない字と要確認の語を出す）、`node tools/test_regions.mjs`（皮膚の頂点ごとの判定の分布）
 
@@ -37,4 +39,4 @@
 3. `python -X utf8 tools/build_model.py <フォルダ>`
 
 ## 版を上げるとき
-`app/main.js` の `VERSION` と `sw.js` の `CACHE` を同じ値に上げます（端末に古い版が残らないように）。版は画面の「出典・注意」に出ます。
+`app/main.js` の `VERSION`、`sw.js` の `CACHE`、`index.html` と `manifest.webmanifest` のアイコンの `?v=` を同じ値に上げます（端末に古い版や古いアイコンが残らないように）。版は画面の「出典・注意」に出ます。

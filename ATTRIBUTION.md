@@ -20,6 +20,9 @@
 4. 肺: 元データに肺の実質の形が無いため、気管支樹と肺血管の外形の凸包で近似しました。実際の肺の形ではありません。
 5. 肝臓: 肝静脈区域（Hepatovenous segment I〜IX）と尾状葉を合わせたものです。
 
+## ホーム画面のアイコン
+`icons/` のアイコンは、上の改変をした BodyParts3D の皮膚を正面から描いた絵です（tools/make_icons.py）。同じく CC BY 4.0 の表示の対象です。
+
 ## プログラム
 - このリポジトリのプログラム（app/、tools/、index.html、sw.js）: MIT License（LICENSE）
 - three.js r187（vendor/three/）: MIT License（vendor/three/LICENSE）
