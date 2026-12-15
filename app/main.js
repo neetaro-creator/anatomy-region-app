@@ -3,13 +3,20 @@ import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 document.getElementById('ver').textContent = VERSION;
-// モデルは高精細（約95万面）の1つだけ（依頼者が 2026-12-16 に高精細を基本と決め、簡略版は外した）
+// モデルは約95万面の1つだけ（2026-12-16 に依頼者が決め、軽い版と画質の切り替えは外した）
 localStorage.removeItem('quality'); // v0.5.0 の画質の切り替えで覚えた値は使わない
 const T0 = performance.now();
 const timing = {};
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  // 端末に古い版が置いてあると、新しい版を公開しても1回目は古い画面が出る。
+  // 新しい版の保存が済んで切り替わったら、その場で1回だけ読み直して、新しい画面にする
+  const hadOld = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadOld && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
+}
 
 const $ = (id) => document.getElementById(id);
 // iPhone の Safari で、2本指の操作がページ全体の拡大にならないようにする（3D の拡大はアプリの中で行う）
