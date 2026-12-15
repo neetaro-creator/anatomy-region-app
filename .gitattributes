@@ -1,0 +1,2 @@
+*.bin binary
+*.js text eol=lf

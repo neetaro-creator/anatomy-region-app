@@ -1,0 +1,36 @@
+# 3D 部位名称アプリ（救急の部位表現）— 試作 v0.1.0
+
+救急の現場で、傷や痛みの場所を医学的に正しい日本語で言えるよう練習するための、iPhone の Safari で動く 3D の人体ビューアです。**参考表示の試作**で、名称の判定は医師・指導者の確認を受けていません。
+
+- 公開 URL（GitHub Pages）: https://neetaro-creator.github.io/anatomy-region-app/
+- リポジトリ: https://github.com/neetaro-creator/anatomy-region-app
+- 調査と設計の報告: [docs/REPORT.md](docs/REPORT.md)
+- 3D モデルの出典とライセンス: [ATTRIBUTION.md](ATTRIBUTION.md)（BodyParts3D, © DBCLS, CC BY 4.0）
+
+## できること
+| 操作 | 内容 |
+|---|---|
+| 1本指でなぞる | 人体を回す（左右は 360°） |
+| 2本指 | ピンチで拡大・縮小、2本指で移動 |
+| タップ | その場所の部位名（例: 左大腿部前面・近位1/3、右示指PIP関節部、臍部〈4区分では左下腹部〉） |
+| 層のつまみ | 皮膚 → 筋肉 → 臓器 → 骨格。筋・骨・臓器はタップした部品の名前（例: 左大腿直筋、右第6肋骨）と、その場所の部位名 |
+| 「線でなぞって表現を作る」 | なぞった線から「左大腿部内側から左膝部内側にかけて（長さ 約18cm）」のような文を作る |
+| 男性・女性（仮） | 女性は男性モデルの簡易変形（仮。内部は男性のまま） |
+
+## 起動のしかた
+- iPhone: Safari で公開 URL を開きます。共有 → 「ホーム画面に追加」で、アプリのように開けます（一度開くと、電波の無い所でも開けるように端末に保存します）。
+- PC で試す: このフォルダで `python -m http.server 8790` を動かし、ブラウザで http://localhost:8790/ を開きます（ファイルを直接開くと読み込めません）。
+
+## フォルダ
+- `index.html`・`app/`（main.js＝画面と操作、regions.js＝部位名の判定、style.css）・`sw.js`（端末への保存）
+- `data/`: 層ごとのモデル（`*.bin`＝位置と面、`*.json`＝部品の名前）と `landmarks.json`（判定に使う骨の目印）。合計 約5MB
+- `vendor/three/`: three.js r187（MIT）
+- `tools/build_model.py`: BodyParts3D の OBJ から `data/` を作る道具。`tools/test_regions.mjs`: 判定の試験（`node tools/test_regions.mjs`）
+
+## data/ を作り直すとき
+1. https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html から `isa_BP3D_4.0_obj_99.zip`（136MB）、`isa_element_parts.txt`、`partof_element_parts.txt`、`isa_parts_list.txt`、`partof_parts_list.txt` を取り、zip を `<フォルダ>/isa/` に展開します。
+2. `pip install numpy trimesh fast-simplification`
+3. `python -X utf8 tools/build_model.py <フォルダ>`
+
+## 版を上げるとき
+`app/main.js` の `VERSION` と `sw.js` の `CACHE` を同じ値に上げます（端末に古い版が残らないように）。版は画面の「出典・注意」に出ます。

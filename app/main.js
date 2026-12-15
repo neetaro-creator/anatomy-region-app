@@ -1,0 +1,342 @@
+import * as THREE from 'three';
+import { OrbitControls } from '../vendor/three/OrbitControls.js';
+import { buildIndex, classify, label, phrase, breastCenters } from './regions.js';
+
+const VERSION = '0.1.0';
+document.getElementById('ver').textContent = VERSION;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 5, 20000);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.12;
+controls.rotateSpeed = 0.9;
+controls.minDistance = 120;
+controls.maxDistance = 6000;
+controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+camera.add(key);
+key.position.set(300, 600, 200);
+scene.add(camera);
+
+const LAYERS = ['skin', 'muscle', 'organ', 'bone'];
+const LAYER_JA = ['皮膚', '筋肉', '臓器', '骨格'];
+const groups = {};
+const metas = {};
+for (const l of LAYERS) { groups[l] = new THREE.Group(); groups[l].visible = false; scene.add(groups[l]); }
+
+const mats = {
+  skin: new THREE.MeshStandardMaterial({ color: 0xe0b49a, roughness: 0.75, side: THREE.DoubleSide }),
+  bone: new THREE.MeshStandardMaterial({ color: 0xece3cc, roughness: 0.6, side: THREE.DoubleSide }),
+  boneGhost: new THREE.MeshStandardMaterial({ color: 0xece3cc, roughness: 0.6, transparent: true, opacity: 0.16, depthWrite: false }),
+};
+const hl = new THREE.MeshStandardMaterial({ color: 0xffd24a, emissive: 0x7a5a00, roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+
+let ix = null;
+let layer = 0;
+let female = false;
+let skinGeo = null, skinOrig = null, skinFem = null;
+
+async function loadLayer(name, onProgress) {
+  const meta = await (await fetch(`data/${name}.json`)).json();
+  const res = await fetch(`data/${name}.bin`);
+  const total = +res.headers.get('content-length') || 0;
+  const reader = res.body.getReader();
+  const chunks = []; let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    if (onProgress && total) onProgress(got / total);
+  }
+  const buf = new Uint8Array(got); let o = 0;
+  for (const c of chunks) { buf.set(c, o); o += c.length; }
+  const pos = new Int16Array(buf.buffer, 0, meta.posBytes / 2);
+  const idx = meta.idx32 ? new Uint32Array(buf.buffer, meta.idxOffset) : new Uint16Array(buf.buffer, meta.idxOffset);
+  metas[name] = meta;
+  const g = groups[name];
+  meta.parts.forEach((p, pi) => {
+    const f = new Float32Array(p.vn * 3);
+    for (let k = 0; k < p.vn * 3; k++) f[k] = pos[p.v0 * 3 + k];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(f, 3));
+    const ii = idx.slice(p.i0, p.i0 + p.in);
+    geo.setIndex(new THREE.BufferAttribute(meta.idx32 ? new Uint32Array(ii) : new Uint16Array(ii), 1));
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    let mat;
+    if (name === 'skin') mat = mats.skin;
+    else if (name === 'bone') mat = mats.bone;
+    else if (name === 'organ') mat = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.55, side: THREE.DoubleSide, transparent: !!p.approx, opacity: p.approx ? 0.55 : 1, depthWrite: !p.approx });
+    else {
+      const c = new THREE.Color().setHSL(0.0 + ((pi * 37) % 10) / 400, 0.55, 0.36 + ((pi * 13) % 7) / 70);
+      mat = new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, side: THREE.DoubleSide });
+    }
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.userData = { layer: name, part: p };
+    g.add(mesh);
+    if (name === 'skin') skinGeo = geo;
+  });
+  return meta;
+}
+
+// ---- 女性の外形（仮）: 胸に盛り上がりを足すだけの簡易変形 ----
+function makeFemale() {
+  const P = skinGeo.attributes.position, N = skinGeo.attributes.normal;
+  skinOrig = new Float32Array(P.array);
+  skinFem = new Float32Array(P.array);
+  const centers = breastCenters(ix);
+  // 外陰部: 男性の外性器を、恥骨の前の面まで押し戻して平らにする（仮）
+  const pubY = ix.lm.pubis;
+  let zPub = -1e9;
+  for (let i = 0; i < P.count; i++) {
+    const x = skinOrig[i * 3], y = skinOrig[i * 3 + 1];
+    if (Math.abs(x) < 20 && y > pubY + 25 && y < pubY + 45) zPub = Math.max(zPub, skinOrig[i * 3 + 2]);
+  }
+  for (let i = 0; i < P.count; i++) {
+    const x = skinOrig[i * 3], y = skinOrig[i * 3 + 1];
+    if (Math.abs(x) < 60 && y < pubY + 30 && y > pubY - 130) {
+      const lim = zPub - 8 - Math.max(0, (pubY + 30 - y)) * 0.45;
+      if (skinFem[i * 3 + 2] > lim) skinFem[i * 3 + 2] = lim;
+    }
+  }
+  for (let i = 0; i < P.count; i++) {
+    const x = skinOrig[i * 3], y = skinOrig[i * 3 + 1];
+    if (N.getZ(i) < 0.2) continue;
+    for (const [cx, cy] of centers) {
+      const d = Math.hypot(x - cx, (y - cy) * 1.1);
+      if (d < 95) {
+        const w = Math.pow(1 - (d / 95) ** 2, 2);
+        skinFem[i * 3 + 2] += 55 * w;
+        skinFem[i * 3 + 1] -= 10 * w;
+      }
+    }
+  }
+}
+function applySex() {
+  if (!skinGeo || !skinOrig) return;
+  skinGeo.attributes.position.array.set(female ? skinFem : skinOrig);
+  skinGeo.attributes.position.needsUpdate = true;
+  skinGeo.computeVertexNormals();
+  skinGeo.computeBoundingSphere();
+  $('sexnote').hidden = !female;
+}
+
+// ---- 層 ----
+function showLayer(i) {
+  layer = i;
+  $('layerName').textContent = LAYER_JA[i];
+  $('layer').setAttribute('aria-valuetext', LAYER_JA[i]);
+  for (const l of LAYERS) groups[l].visible = false;
+  const L = LAYERS[i];
+  groups[L].visible = true;
+  groups.bone.children.forEach((m) => (m.material = mats.bone));
+  if (L === 'muscle') groups.bone.visible = true;
+  if (L === 'organ') { groups.bone.visible = true; groups.bone.children.forEach((m) => (m.material = mats.boneGhost)); }
+  if (!metas[L]) $('rdetail').textContent = `${LAYER_JA[i]}の層を読み込んでいます…`;
+  clearMarks();
+}
+function pickables() {
+  const L = LAYERS[layer];
+  const list = [...groups[L].children];
+  if (L === 'muscle') list.push(...groups.bone.children);
+  return list;
+}
+
+// ---- 選択の表示 ----
+const marks = new THREE.Group();
+scene.add(marks);
+let hlMesh = null;
+function clearMarks() {
+  marks.clear();
+  if (hlMesh) { hlMesh.parent.remove(hlMesh); hlMesh = null; }
+}
+function dot(p) {
+  const r = Math.max(4, camera.position.distanceTo(p) / 140);
+  const s = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffe14d, depthTest: false }));
+  s.renderOrder = 10;
+  s.position.copy(p);
+  marks.add(s);
+}
+
+const ray = new THREE.Raycaster();
+function hitAt(cx, cy) {
+  const r = canvas.getBoundingClientRect();
+  const v = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(v, camera);
+  const h = ray.intersectObjects(pickables(), false)[0];
+  if (!h) return null;
+  const n = h.face.normal.clone();
+  if (n.dot(ray.ray.direction) > 0) n.negate(); // 法線をこちら向き（外向き）にそろえる
+  return { point: h.point.clone(), normal: n, object: h.object };
+}
+
+const SYS = { joint: '関節の部位', abdomen: '腹部の区分' };
+function describe(h) {
+  const r = classify(ix, h.point.toArray(), h.normal.toArray(), { female });
+  const part = h.object.userData.part;
+  const L = h.object.userData.layer;
+  let main, lines = [];
+  if (L === 'skin') {
+    main = label(r);
+  } else {
+    main = part.ja;
+    lines.push(`場所：${label(r)}`);
+    if (part.approx) lines.push('<span class="warn">肺の形は近似（元データに肺の実質が無いため）</span>');
+  }
+  if (L === 'skin') {
+    if (r.level) lines.push(`${r.level}1/3（${r.level === '近位' ? '体幹に近い側' : r.level === '遠位' ? '体幹から遠い側' : '真ん中'}）`);
+    if (r.note) lines.push(r.note.replace('要確認', '<span class="warn">要確認</span>'));
+    if (r.also) lines.push(r.also);
+  } else if (r.note && /関節/.test(r.note)) lines.push(r.note);
+  return { main, detail: lines.join('　') };
+}
+
+function showTap(h) {
+  clearMarks();
+  dot(h.point);
+  const L = h.object.userData.layer;
+  if (L !== 'skin') {
+    hlMesh = new THREE.Mesh(h.object.geometry, hl);
+    hlMesh.renderOrder = 2;
+    h.object.parent.add(hlMesh);
+  }
+  const d = describe(h);
+  $('rname').textContent = d.main;
+  $('rdetail').innerHTML = d.detail || '&nbsp;';
+}
+
+// ---- 操作 ----
+let mode = 'tap';
+const pointers = new Map();
+let down = null, stroke = null;
+function setMode(m) {
+  mode = m;
+  $('mTap').classList.toggle('on', m === 'tap'); $('mTap').setAttribute('aria-pressed', m === 'tap');
+  $('mLine').classList.toggle('on', m === 'line'); $('mLine').setAttribute('aria-pressed', m === 'line');
+  controls.enableRotate = m === 'tap';
+  $('rname').textContent = m === 'line' ? '1本指で傷の範囲をなぞってください' : '人体をタップすると、部位の名前が出ます';
+  $('rdetail').textContent = m === 'line' ? '2本指で拡大・移動はできます。回すときは「回す・点で示す」に戻します' : '1本指で回す・2本指で拡大と移動';
+}
+$('mTap').onclick = () => setMode('tap');
+$('mLine').onclick = () => setMode('line');
+
+canvas.addEventListener('pointerdown', (e) => {
+  pointers.set(e.pointerId, e);
+  if (pointers.size === 1) {
+    down = { x: e.clientX, y: e.clientY, t: performance.now() };
+    if (mode === 'line') { stroke = [[e.clientX, e.clientY]]; drawInk(); }
+  } else { down = null; stroke = null; drawInk(); }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, e);
+  if (stroke && pointers.size === 1) {
+    const [lx, ly] = stroke[stroke.length - 1];
+    if (Math.hypot(e.clientX - lx, e.clientY - ly) > 3) { stroke.push([e.clientX, e.clientY]); drawInk(); }
+  }
+});
+const up = (e) => {
+  pointers.delete(e.pointerId);
+  if (mode === 'tap' && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10 && performance.now() - down.t < 500) {
+    const h = ix && hitAt(e.clientX, e.clientY);
+    if (h) showTap(h);
+  }
+  if (mode === 'line' && stroke) finishStroke();
+  down = null;
+};
+canvas.addEventListener('pointerup', up);
+canvas.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); stroke = null; down = null; drawInk(); });
+
+function drawInk() {
+  const svg = $('ink');
+  if (!stroke) { svg.innerHTML = ''; return; }
+  const r = canvas.getBoundingClientRect();
+  svg.innerHTML = `<polyline points="${stroke.map(([x, y]) => `${x - r.left},${y - r.top}`).join(' ')}" fill="none" stroke="#ffe14d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>`;
+}
+
+function finishStroke() {
+  const pts = stroke; stroke = null; drawInk();
+  if (!ix || pts.length < 2) return;
+  // 画面の上で 6px ごとに点を取り、体に当たった点だけ使う
+  const samp = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = samp[samp.length - 1], [bx, by] = pts[i];
+    const d = Math.hypot(bx - ax, by - ay);
+    for (let k = 6; k <= d; k += 6) samp.push([ax + ((bx - ax) * k) / d, ay + ((by - ay) * k) / d]);
+    if (d % 6) samp.push([bx, by]);
+  }
+  const step = Math.max(1, Math.floor(samp.length / 120));
+  const hits = [];
+  for (let i = 0; i < samp.length; i += step) { const h = hitAt(samp[i][0], samp[i][1]); if (h) hits.push(h); }
+  const last = hitAt(...samp[samp.length - 1]); if (last) hits.push(last);
+  if (hits.length < 2) { $('rname').textContent = '体の上をなぞってください'; $('rdetail').textContent = ''; return; }
+  let mm = 0;
+  for (let i = 1; i < hits.length; i++) { const d = hits[i].point.distanceTo(hits[i - 1].point); if (d < 80) mm += d; }
+  const res = hits.map((h) => {
+    const r = classify(ix, h.point.toArray(), h.normal.toArray(), { female });
+    if (h.object.userData.layer !== 'skin') return { ...r, name: h.object.userData.part.ja, face: '' };
+    return r;
+  });
+  clearMarks();
+  const geo = new THREE.BufferGeometry().setFromPoints(hits.map((h) => h.point.clone().addScaledVector(h.normal, 1.5)));
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xffe14d, depthTest: false }));
+  line.renderOrder = 10;
+  marks.add(line);
+  dot(hits[0].point); dot(hits[hits.length - 1].point);
+  $('rname').textContent = phrase(res, mm);
+  const seen = []; res.forEach((r) => { const l = label(r); if (!seen.includes(l)) seen.push(l); });
+  $('rdetail').innerHTML = `通った部位：${seen.join(' → ')}<br>長さは身長約172cmのモデルの上の長さ（参考）`;
+}
+
+$('layer').addEventListener('input', (e) => showLayer(+e.target.value));
+$('sexM').onclick = () => { female = false; $('sexM').classList.add('on'); $('sexF').classList.remove('on'); $('sexM').setAttribute('aria-pressed', true); $('sexF').setAttribute('aria-pressed', false); applySex(); clearMarks(); };
+$('sexF').onclick = () => { female = true; $('sexF').classList.add('on'); $('sexM').classList.remove('on'); $('sexF').setAttribute('aria-pressed', true); $('sexM').setAttribute('aria-pressed', false); applySex(); clearMarks(); };
+$('info').onclick = () => $('about').showModal();
+
+const TARGET = new THREE.Vector3(0, 880, 0);
+function view(back = false) {
+  const h = canvas.clientHeight || 1, w = canvas.clientWidth || 1;
+  const fitH = 1900 / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const fitW = 800 / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / (w / h);
+  controls.target.copy(TARGET);
+  camera.position.set(0, 880, (back ? -1 : 1) * Math.max(fitH, fitW));
+  controls.update();
+}
+$('front').onclick = () => view(false);
+$('back').onclick = () => view(true);
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+view();
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+
+(async () => {
+  try {
+    const lm = await (await fetch('data/landmarks.json')).json();
+    ix = buildIndex(lm);
+    await loadLayer('skin', (r) => ($('prog').textContent = Math.round(r * 100) + '%'));
+    makeFemale();
+    $('loading').hidden = true;
+    showLayer(0);
+    setMode('tap');
+    for (const l of ['muscle', 'bone', 'organ']) {
+      await loadLayer(l);
+      if (LAYERS[layer] === l || (l === 'bone' && layer > 0)) showLayer(layer);
+    }
+  } catch (err) {
+    $('loading').textContent = '読み込みに失敗しました：' + err.message;
+  }
+})();

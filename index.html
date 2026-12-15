@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="部位名称">
+<meta name="theme-color" content="#000000">
+<title>3D 部位名称（救急の部位表現）</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app/style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas><svg id="ink"></svg>
+  <div id="loading">モデルを読み込んでいます… <span id="prog"></span></div>
+  <div id="sexnote" hidden>女性の外形は、男性モデルを簡易に変形した仮のものです（内部は男性のまま）</div>
+</div>
+
+<section id="result" aria-live="polite">
+  <div id="rname">人体をタップすると、部位の名前が出ます</div>
+  <div id="rdetail">1本指で回す・2本指で拡大と移動</div>
+</section>
+
+<section id="controls">
+  <div class="row seg" role="group" aria-label="操作">
+    <button id="mTap" class="on" aria-pressed="true">回す・点で示す</button>
+    <button id="mLine" aria-pressed="false">線でなぞって表現を作る</button>
+  </div>
+  <div class="row">
+    <label class="lab" for="layer">層</label>
+    <input id="layer" type="range" min="0" max="3" step="1" value="0" aria-valuetext="皮膚">
+    <span id="layerName" class="tag">皮膚</span>
+  </div>
+  <div class="row">
+    <div class="seg small" role="group" aria-label="性別">
+      <button id="sexM" class="on" aria-pressed="true">男性</button>
+      <button id="sexF" aria-pressed="false">女性（仮）</button>
+    </div>
+    <button id="front" class="plain">正面へ戻す</button>
+    <button id="back" class="plain">背面へ</button>
+    <button id="info" class="plain">出典・注意</button>
+  </div>
+</section>
+
+<dialog id="about">
+  <h2>このアプリについて</h2>
+  <p><b>参考表示です。</b>救急の現場で、傷や痛みの場所を言葉にする練習のための試作です。名称と区分の判定は自動の近似で、医師・指導者の確認を受けていません。「要確認」と出たものは特に、原典（解剖学の教科書・所属の基準）で確かめてください。</p>
+  <p>使い方：1本指で回す。2本指で拡大・移動。タップで部位名。「線でなぞって表現を作る」を押してから指でなぞると、「〜から〜にかけて」の文を作ります。長さは、身長約172cmのモデルの上の長さです（参考）。</p>
+  <h3>3D モデルの出典</h3>
+  <p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.<br>
+  <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" target="_blank" rel="noopener">https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html</a><br>
+  改変：形を簡略化（頂点を減らす）し、座標を変換し、皮膚・筋肉・臓器・骨格の層にまとめ直しました。肺は元データに実質の形が無いため、気管支と肺血管の外形（凸包）で近似しています。女性の外形は男性の皮膚を簡易に変形したもので、解剖学的に正確ではありません。日本語名の一部は、元データの名前から規則で作りました。</p>
+  <p>表示ライブラリ：three.js（MIT License）</p>
+  <p class="ver">版 <span id="ver"></span></p>
+  <form method="dialog"><button class="plain">閉じる</button></form>
+</dialog>
+
+<script type="module" src="app/main.js"></script>
+</body>
+</html>

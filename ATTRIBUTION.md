@@ -1,0 +1,24 @@
+# 出典とライセンス
+
+## 3D モデル（data/ の中身）
+
+**BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.**
+
+- 出典: BodyParts3D（ライフサイエンス統合データベースセンター DBCLS）、版 4.0（`isa_BP3D_4.0_obj_99.zip`・`partof_BP3D_4.0_obj_99.zip`）
+  - ダウンロード: https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html
+  - ライセンス: https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html （CC BY 4.0。2026-12-15 に確認。表示の文言はこの頁の指定どおり）
+  - CC BY 4.0 の本文: https://creativecommons.org/licenses/by/4.0/
+- 日本語名: 同じ配布物の `isa_parts_list.txt`・`partof_parts_list.txt`（kanji 列）。左右・番号・〜頭・〜部の名前は、`tools/build_model.py` の規則で英語名から組み立てたものがあります（例: `Right fourth rib` → `右第4肋骨`）。
+
+### 改変の内容（CC BY 4.0 の「変更したことの表示」）
+`tools/build_model.py` で次のように変えています。
+1. 形の簡略化: 頂点を減らしました（fast-simplification。皮膚 7万面、骨 約15万面、筋 約21万面、臓器 約6.5万面）。
+2. 座標の変換: BodyParts3D の (X 左, Y 後, Z 上) を three.js の (x 左, y 上, z 前) に変え、足の裏を y=0 にしました。単位は mm のままです。
+3. 層への組み直し: 皮膚（FMA7163）、筋（FMA5022 muscle organ と、筋の部分〈〜頭・〜部〉）、骨格（FMA5018 bone organ・軟骨・胸骨）、臓器（part-of の分類で臓器ごとに合わせたもの）。歯・血管・神経は入れていません。
+4. 肺: 元データに肺の実質の形が無いため、気管支樹と肺血管の外形の凸包で近似しました。実際の肺の形ではありません。
+5. 肝臓: 肝静脈区域（Hepatovenous segment I〜IX）と尾状葉を合わせたものです。
+6. 女性の外形（画面の「女性（仮）」）: 男性の皮膚を、胸のふくらみを足し外性器を平らにする簡易な変形で作っています。解剖学的に正確な女性のモデルではありません。
+
+## プログラム
+- このリポジトリのプログラム（app/、tools/、index.html、sw.js）: MIT License（LICENSE）
+- three.js r187（vendor/three/）: MIT License（vendor/three/LICENSE）
