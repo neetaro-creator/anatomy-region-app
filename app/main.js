@@ -3,7 +3,7 @@ import { OrbitControls } from '../vendor/three/OrbitControls.js';
 import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 document.getElementById('ver').textContent = VERSION;
 // モデルは約95万面の1つだけ（2026-12-16 に依頼者が決め、軽い版と画質の切り替えは外した）
 localStorage.removeItem('quality'); // v0.5.0 の画質の切り替えで覚えた値は使わない
@@ -128,12 +128,15 @@ function clearMarks() {
   marks.clear();
   if (hlMesh) { hlMesh.parent.remove(hlMesh); hlMesh = null; }
 }
+// 点・線は2通りに描く。見えている面の上は黄色。回して体の裏側に回ったところは、薄い水色（線は点線）で透かして出す
+const MARK_FRONT = 0xffe14d, MARK_BACK = 0x6fb8ff;
+const matDotFront = new THREE.MeshBasicMaterial({ color: MARK_FRONT });
+const matDotBack = new THREE.MeshBasicMaterial({ color: MARK_BACK, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
 function dot(p) {
   const r = Math.max(4, camera.position.distanceTo(p) / 140);
-  const s = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffe14d, depthTest: false }));
-  s.renderOrder = 10;
-  s.position.copy(p);
-  marks.add(s);
+  const g = new THREE.SphereGeometry(r, 16, 12);
+  const back = new THREE.Mesh(g, matDotBack); back.renderOrder = 10; back.position.copy(p); marks.add(back);
+  const front = new THREE.Mesh(g, matDotFront); front.renderOrder = 11; front.position.copy(p); marks.add(front);
 }
 
 const ray = new THREE.Raycaster();
@@ -270,10 +273,12 @@ function finishStroke() {
     return r;
   });
   clearMarks();
-  const geo = new THREE.BufferGeometry().setFromPoints(hits.map((h) => h.point.clone().addScaledVector(h.normal, 1.5)));
-  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xffe14d, depthTest: false }));
-  line.renderOrder = 10;
-  marks.add(line);
+  // 線は細い管で描く（スマホで見えやすいように。太さは見ている距離に合わせる）
+  const tp = hits.map((h) => h.point.clone().addScaledVector(h.normal, 3));
+  const rad = Math.max(1.5, camera.position.distanceTo(tp[0]) / 450);
+  const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tp, false, 'centripetal'), Math.min(400, tp.length * 4), rad, 8, false);
+  const back = new THREE.Mesh(tube, matDotBack); back.renderOrder = 10; marks.add(back);
+  const front = new THREE.Mesh(tube, matDotFront); front.renderOrder = 11; marks.add(front);
   dot(hits[0].point); dot(hits[hits.length - 1].point);
   const ph = phrase(res, mm);
   $('rname').textContent = ph;

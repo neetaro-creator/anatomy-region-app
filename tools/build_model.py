@@ -272,15 +272,122 @@ def write_layer(layer, parts):
 
 os.makedirs(OUT, exist_ok=True)
 
+
+# ---- 手の指を伸ばす（v0.8.0、依頼者「手は曲げてないほうがいい」） ----
+# 元データの指は、MP・PIP・DIP（母指は MP・IP）で 10〜25° ほど曲がっている。
+# 各指の骨を、関節を中心に回して、中手骨の向きにそろえる（まっすぐにする）。
+# 骨はそれぞれの骨ごとにそのまま動かす。皮膚と筋は、いちばん近い骨を見て、その指の骨の動きをなめらかに混ぜて動かす。
+# 判定の目印も、動かしたあとの骨から作るので、皮膚と骨と判定がずれない。
+from scipy.spatial import cKDTree
+
+FINGERS = {'母指': ['第1中手骨', '母指基節骨', '母指末節骨'],
+           '示指': ['第2中手骨', '示指基節骨', '示指中節骨', '示指末節骨'],
+           '中指': ['第3中手骨', '中指基節骨', '中指中節骨', '中指末節骨'],
+           '環指': ['第4中手骨', '環指基節骨', '環指中節骨', '環指末節骨'],
+           '小指': ['第5中手骨', '小指基節骨', '小指中節骨', '小指末節骨']}
+BONE_JA = {fid: (name_of(fid)[2] or '') for fid in bones}
+JA2FID = {ja: fid for fid, ja in BONE_JA.items() if ja}
+
+
+def bone_axis(v):
+    c = v.mean(axis=0)
+    u, sv_, vt = np.linalg.svd(v - c, full_matrices=False)
+    ax = vt[0]
+    t = (v - c) @ ax
+    a, b = c + ax * t.min(), c + ax * t.max()
+    return (a, b) if a[1] > b[1] else (b, a)  # 上（近位）→ 下（遠位）。手は下に垂れている
+
+
+def rot_between(a, b):
+    a = a / np.linalg.norm(a); b = b / np.linalg.norm(b)
+    v = np.cross(a, b); c = a @ b; sn = np.linalg.norm(v)
+    if sn < 1e-9:
+        return np.eye(3)
+    k = v / sn
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    ang = np.arctan2(sn, c)
+    return np.eye(3) + np.sin(ang) * K + (1 - np.cos(ang)) * K @ K
+
+
+HAND_T = {}     # fid -> (R, t)  p' = R p + t
+CHAIN_OF = {}   # fid -> その指の骨の fid の並び（中手骨から）
+SEG = {}        # fid -> (近位端, 遠位端)  元の位置
+for side in ('右', '左'):
+    for finger, names in FINGERS.items():
+        fids = [JA2FID.get(side + n) for n in names]
+        if None in fids:
+            print('hand: 見つからない', side, finger, fids)
+            continue
+        ends = [bone_axis(load_obj(fid)[0]) for fid in fids]
+        R, t = np.eye(3), np.zeros(3)
+        HAND_T[fids[0]] = (R, t)
+        angles = []
+        for i in range(1, len(fids)):
+            J = (ends[i - 1][1] + ends[i][0]) / 2
+            dp = R @ (ends[i - 1][1] - ends[i - 1][0])
+            dc = R @ (ends[i][1] - ends[i][0])
+            Jn = R @ J + t
+            Ri = rot_between(dc, dp)
+            angles.append(round(float(np.degrees(np.arccos(np.clip(dc @ dp / np.linalg.norm(dc) / np.linalg.norm(dp), -1, 1))))))
+            R, t = Ri @ R, Ri @ (t - Jn) + Jn
+            HAND_T[fids[i]] = (R, t)
+        for fid, e in zip(fids, ends):
+            CHAIN_OF[fid] = fids
+            SEG[fid] = e
+        print('hand', side, finger, '伸ばした角度', angles)
+
+# いちばん近い骨を探すための点（全部の骨の頂点を間引いたもの）
+_pts, _lab = [], []
+for fid in bones:
+    bv = load_obj(fid)[0]
+    step = max(1, len(bv) // 400)
+    _pts.append(bv[::step]); _lab += [fid] * len(bv[::step])
+_TREE = cKDTree(np.concatenate(_pts))
+_LAB = np.array(_lab)
+
+
+def seg_dist(p, a, b):
+    ab = b - a
+    t = np.clip(((p - a) @ ab) / (ab @ ab), 0, 1)
+    return np.linalg.norm(p - (a + t[:, None] * ab), axis=1)
+
+
+def straighten_soft(v, sigma=4.0):
+    """皮膚・筋の頂点を、近い指の骨の動きに合わせて動かす。"""
+    dist, ii = _TREE.query(v)
+    near = _LAB[ii]
+    out = v.copy()
+    for fid in set(near) & set(CHAIN_OF):
+        m = (near == fid) & (dist < 25)  # 手の骨から 25mm より遠い点（そばの太ももなど）は動かさない
+        p = v[m]
+        chain = CHAIN_OF[fid]
+        d = np.stack([seg_dist(p, *SEG[c]) for c in chain], axis=1)
+        w = np.exp(-((d - d.min(axis=1, keepdims=True)) / sigma) ** 2)
+        w /= w.sum(axis=1, keepdims=True)
+        acc = np.zeros_like(p)
+        for j, c in enumerate(chain):
+            R, t = HAND_T[c]
+            acc += w[:, j:j + 1] * (p @ R.T + t)
+        out[m] = acc
+    return out
+
+
+def straighten_bone(fid, v):
+    if fid in HAND_T:
+        R, t = HAND_T[fid]
+        return v @ R.T + t
+    return v
+
 # 皮膚
-v, f = simplify(sv, sf, int(70000 * SCALE))
+v, f = simplify(straighten_soft(sv), sf, int(70000 * SCALE))
 write_layer('skin', [({'id': SKIN_ID, 'fma': 'FMA7163', 'en': 'skin', 'ja': '皮膚', 'kana': 'ひふ'}, v, f)])
 
 
-def per_part(files, total_budget, min_tris):
+def per_part(files, total_budget, min_tris, kind):
     raw = []
     for fid in files:
         v, f = load_obj(fid)
+        v = straighten_bone(fid, v) if kind == 'bone' else straighten_soft(v)
         raw.append((fid, v, f))
     tot = sum(len(f) for _, _, f in raw)
     out = []
@@ -292,9 +399,9 @@ def per_part(files, total_budget, min_tris):
     return out
 
 
-bone_parts = per_part(bones, int(140000 * SCALE), int(160 * SCALE))
+bone_parts = per_part(bones, int(140000 * SCALE), int(160 * SCALE), 'bone')
 write_layer('bone', bone_parts)
-write_layer('muscle', per_part(muscles, int(200000 * SCALE), int(120 * SCALE)))
+write_layer('muscle', per_part(muscles, int(200000 * SCALE), int(120 * SCALE), 'muscle'))
 
 organ_parts = []
 for fma, ja, col in ORGANS:
@@ -319,7 +426,7 @@ write_layer('organ', organ_parts)
 
 # ---- 目印（部位の判定に使う）----
 if SCALE != 1:
-    bone_parts = per_part(bones, 140000, 160)
+    bone_parts = per_part(bones, 140000, 160, 'bone')
 lm = {'offset': OFF.tolist(), 'bones': []}
 for m, v, f in bone_parts:
     p = v - OFF

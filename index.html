@@ -9,10 +9,10 @@
 <meta name="apple-mobile-web-app-title" content="部位名称">
 <meta name="theme-color" content="#000000">
 <title>3D 部位名称</title>
-<link rel="manifest" href="manifest.webmanifest?v=0.7.0">
+<link rel="manifest" href="manifest.webmanifest?v=0.8.0">
 <!-- ホーム画面のアイコン。iPhone は SVG を使わないので PNG。版を上げたら ?v= も上げる（端末に古い絵が残らないように） -->
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=0.7.0">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=0.7.0">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=0.8.0">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=0.8.0">
 <link rel="stylesheet" href="app/style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 </head>
@@ -54,7 +54,7 @@
 <dialog id="about">
   <h2>このアプリについて</h2>
   <p><b>参考表示です。</b>体の部位の名前と、傷や痛みなどの場所の言い表し方を確かめるための試作です。名称と区分の判定は自動の近似で、医師・指導者の確認を受けていません。「要確認」と出たものは特に、原典（解剖学の教科書・所属の基準）で確かめてください。</p>
-  <p>使い方：1本指で回す。2本指で拡大・移動。「正面」「背面」「頭部」「手」で視点を切り替えます。「手」は押すたびに右手と左手が替わります。タップで部位名。「線でなぞって表現を作る」を押してから指でなぞると、「〜から〜にかけて」の文を作ります。点と線は、層を切り替えても残ります。「点・線を消す」で消えます。長さは、身長約172cmのモデルの上の長さです（参考）。</p>
+  <p>使い方：1本指で回す。2本指で拡大・移動。「正面」「背面」「頭部」「手」で視点を切り替えます。「手」は押すたびに右手と左手が替わります。タップで部位名。「線でなぞって表現を作る」を押してから指でなぞると、「〜から〜にかけて」の文を作ります。点と線は、層を切り替えても残ります。回して体の裏側に回った点・線は、薄い水色で透けて見えます（見えている面の上は黄色）。「点・線を消す」で消えます。長さは、身長約172cmのモデルの上の長さです（参考）。</p>
   <h3>モデルの細かさ</h3>
   <p id="qNow" class="ver"></p>
   <h3>3D モデルの出典</h3>
