@@ -43,4 +43,4 @@
 4. `node tools/build_search.mjs`（検索の索引。モデルか `app/regions.js` の判定を変えたら作り直します。約1分）
 
 ## 版を上げるとき
-`app/main.js` の `VERSION`、`sw.js` の `CACHE`、`index.html` と `manifest.webmanifest` のアイコンの `?v=` を同じ値に上げます（端末に古い版や古いアイコンが残らないように）。版は画面の「出典・注意」に出ます。
+`app/main.js` の `VERSION`、`sw.js` の `CACHE`、`index.html`（アイコン・style.css・main.js）と `manifest.webmanifest` のアイコンの `?v=` を同じ値に上げます（端末に古い版や古いアイコンが残らないように）。版は画面の「出典・注意」に出ます。
