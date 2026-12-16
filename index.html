@@ -9,10 +9,10 @@
 <meta name="apple-mobile-web-app-title" content="部位名称">
 <meta name="theme-color" content="#000000">
 <title>3D 部位名称</title>
-<link rel="manifest" href="manifest.webmanifest?v=0.9.0">
+<link rel="manifest" href="manifest.webmanifest?v=0.10.0">
 <!-- ホーム画面のアイコン。iPhone は SVG を使わないので PNG。版を上げたら ?v= も上げる（端末に古い絵が残らないように） -->
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=0.9.0">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=0.9.0">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=0.10.0">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=0.10.0">
 <link rel="stylesheet" href="app/style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 </head>
@@ -50,6 +50,7 @@
       <button id="vBack">背面</button>
       <button id="vHead">頭部</button>
       <button id="vHand" aria-label="手（押すたびに右手と左手）">手</button>
+      <button id="vFoot" aria-label="足（押すたびに右足と左足）">足</button>
     </div>
     <button id="reset" class="plain">点・線を消す</button>
     <button id="info" class="plain">出典・注意</button>
@@ -59,7 +60,7 @@
 <dialog id="about">
   <h2>このアプリについて</h2>
   <p><b>参考表示です。</b>体の部位の名前と、傷や痛みなどの場所の言い表し方を確かめるための試作です。名称と区分の判定は自動の近似で、医師・指導者の確認を受けていません。「要確認」と出たものは特に、原典（解剖学の教科書・所属の基準）で確かめてください。</p>
-  <p>使い方：1本指で回す。2本指で拡大・移動。「正面」「背面」「頭部」「手」で視点を切り替えます。「手」は押すたびに右手と左手が替わります。タップで部位名。「線でなぞって表現を作る」を押してから指でなぞると、「〜から〜にかけて」の文を作ります。点と線は、層を切り替えても残ります。回して体の裏側に回った点・線は、薄い水色で透けて見えます（見えている面の上は黄色）。「点・線を消す」で消えます。右上の「検索」で、部位名（皮膚の区分）と部品名（筋・骨・臓器）を、漢字か読み（ひらがな・カタカナ）で探せます。候補を選ぶと、その層に切り替わり、場所が黄色になってカメラが寄ります（陰になったところは薄く透けます）。左右のあるものは右と左を別の候補で出します。検索しても点・線は消えません。長さは、身長約172cmのモデルの上の長さです（参考）。</p>
+  <p>使い方：1本指で回す。2本指で拡大・移動。「正面」「背面」「頭部」「手」「足」で視点を切り替えます。「手」「足」は押すたびに右と左が替わります（足は、足趾の関節を押しやすいよう、足の甲側から近くで見ます）。タップで部位名。「線でなぞって表現を作る」を押してから指でなぞると、「〜から〜にかけて」の文を作ります。点と線は、層を切り替えても残ります。回して体の裏側に回った点・線は、薄い水色で透けて見えます（見えている面の上は黄色）。「点・線を消す」で消えます。右上の「検索」で、部位名（皮膚の区分）と部品名（筋・骨・臓器）を、漢字か読み（ひらがな・カタカナ）で探せます。候補を選ぶと、その層に切り替わり、場所が黄色になってカメラが寄ります（陰になったところは薄く透けます）。左右のあるものは右と左を別の候補で出します。検索しても点・線は消えません。長さは、身長約172cmのモデルの上の長さです（参考）。</p>
   <h3>モデルの細かさ</h3>
   <p id="qNow" class="ver"></p>
   <h3>3D モデルの出典</h3>

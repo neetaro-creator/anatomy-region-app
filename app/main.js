@@ -4,7 +4,7 @@ import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 import { makeIndex, search } from './search.js';
 
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 document.getElementById('ver').textContent = VERSION;
 // モデルは約95万面の1つだけ（2026-12-16 に依頼者が決め、軽い版と画質の切り替えは外した）
 localStorage.removeItem('quality'); // v0.5.0 の画質の切り替えで覚えた値は使わない
@@ -322,7 +322,19 @@ function fitDist(hMm, wMm) {
 }
 // 手：手のひら側（正面）から、手首から指先までが入る近さ。押すたびに 右手 → 左手 → 右手 と替わる
 const HAND = { right: new THREE.Vector3(-292, 805, 50), left: new THREE.Vector3(292, 805, 50) };
-let handSide = null, tagTimer = 0;
+// 足：足趾の MTP・PIP・DIP（母趾は IP）を押しやすいよう、足趾の骨（基節骨〜末節骨）が画面いっぱいに入る近さで、
+// 足の甲側（前の上）から見下ろす。中心と幅は骨の目印から求める。押すたびに 右足 → 左足 → 右足 と替わる（手と同じ）
+const FOOT_FALLBACK = { right: [new THREE.Vector3(-128, 15, 92), 95], left: [new THREE.Vector3(128, 15, 92), 95] };
+function footFrame(side) {
+  if (!ix) return FOOT_FALLBACK[side];
+  const bs = ix.bones.filter((b) => new RegExp(`phalanx of ${side} (big|second|third|fourth|little) toe$`).test(b.en));
+  if (!bs.length) return FOOT_FALLBACK[side];
+  const box = new THREE.Box3();
+  for (const b of bs) { box.expandByPoint(new THREE.Vector3(...b.min)); box.expandByPoint(new THREE.Vector3(...b.max)); }
+  const sz = box.getSize(new THREE.Vector3());
+  return [box.getCenter(new THREE.Vector3()), Math.max(sz.x, sz.z)];
+}
+let handSide = null, footSide = null, tagTimer = 0;
 function viewTag(text) {
   $('viewTag').textContent = text; $('viewTag').hidden = false;
   clearTimeout(tagTimer); tagTimer = setTimeout(() => ($('viewTag').hidden = true), 2500);
@@ -335,6 +347,13 @@ function view(v = 'front') {
     d = fitDist(260, 220);
     viewTag(handSide === 'right' ? '右手（手のひら側）' : '左手（手のひら側）');
   } else handSide = null;
+  if (v === 'foot') {
+    footSide = footSide === 'right' ? 'left' : 'right';
+    const [c, span] = footFrame(footSide);
+    target = c;
+    d = fitDist(span * 1.1, span * 1.1);
+    viewTag(footSide === 'right' ? '右足（足の甲側）' : '左足（足の甲側）');
+  } else footSide = null;
   if (v === 'head') {
     const top = skinGeo ? (skinGeo.computeBoundingBox(), skinGeo.boundingBox.max.y) : 1720;
     target = new THREE.Vector3(0, top - 130, 0);
@@ -342,16 +361,18 @@ function view(v = 'front') {
   }
   fly = null;
   controls.target.copy(target);
-  camera.position.set(target.x, target.y, target.z + (v === 'back' ? -1 : 1) * d);
+  if (v === 'foot') camera.position.set(target.x, target.y + d * 0.8, target.z + d * 0.6); // 前の上（約53°）から見下ろす
+  else camera.position.set(target.x, target.y, target.z + (v === 'back' ? -1 : 1) * d);
   controls.update();
-  for (const [id, k] of [['vFront', 'front'], ['vBack', 'back'], ['vHead', 'head'], ['vHand', 'hand']]) { $(id).classList.toggle('on', k === v); $(id).setAttribute('aria-pressed', k === v); }
+  for (const [id, k] of [['vFront', 'front'], ['vBack', 'back'], ['vHead', 'head'], ['vHand', 'hand'], ['vFoot', 'foot']]) { $(id).classList.toggle('on', k === v); $(id).setAttribute('aria-pressed', k === v); }
 }
 $('vFront').onclick = () => view('front');
 $('vBack').onclick = () => view('back');
 $('vHead').onclick = () => view('head');
 $('vHand').onclick = () => view('hand');
+$('vFoot').onclick = () => view('foot');
 // 回したり拡大したりしたら、どのボタンの視点でもなくなる
-controls.addEventListener('start', () => { fly = null; handSide = null; for (const id of ['vFront', 'vBack', 'vHead', 'vHand']) { $(id).classList.remove('on'); $(id).setAttribute('aria-pressed', false); } });
+controls.addEventListener('start', () => { fly = null; handSide = null; footSide = null; for (const id of ['vFront', 'vBack', 'vHead', 'vHand', 'vFoot']) { $(id).classList.remove('on'); $(id).setAttribute('aria-pressed', false); } });
 
 // ---- 名称検索（追加指示6） ----
 // 皮膚の部位区分と、筋・骨・臓器の部品名を、漢字・読み（ひらがな・カタカナ）で探す。選ぶと、その層に切り替えて
@@ -398,8 +419,8 @@ function flyTo(center, dir, size) {
   const d = Math.max(220, fitDist(size * 1.6, size * 1.6));
   lastDest = { dir: dir.clone(), target: center.clone(), d };
   fly = { t0: performance.now(), t1: controls.target.clone(), t2: center.clone(), p1: camera.position.clone(), p2: center.clone().addScaledVector(dir, d) };
-  for (const id of ['vFront', 'vBack', 'vHead', 'vHand']) { $(id).classList.remove('on'); $(id).setAttribute('aria-pressed', false); }
-  handSide = null;
+  for (const id of ['vFront', 'vBack', 'vHead', 'vHand', 'vFoot']) { $(id).classList.remove('on'); $(id).setAttribute('aria-pressed', false); }
+  handSide = null; footSide = null;
 }
 // 部品のときの向き：その高さの体の厚みの中で、後ろ寄り（後ろ 3割より後ろ）なら後ろから、ほかは前から。
 // 左右に離れた部品は、少しその側から
