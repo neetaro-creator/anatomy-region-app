@@ -4,7 +4,7 @@ import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 import { makeIndex, search } from './search.js';
 
-const VERSION = '0.13.0';
+const VERSION = '0.14.0';
 document.getElementById('ver').textContent = VERSION;
 // モデルは約95万面の1つだけ（2026-12-16 に依頼者が決め、軽い版と画質の切り替えは外した）
 localStorage.removeItem('quality'); // v0.5.0 の画質の切り替えで覚えた値は使わない

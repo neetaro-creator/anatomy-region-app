@@ -810,12 +810,64 @@ def rebuild_toes(v, f, blend=0.0):
 # 皮膚
 # 簡略化してから足趾を作り直す（簡略化は開いた縁を守らないので、切り口を作ってから簡略化すると縁がとげになる）。
 # v0.12.0 の切れ込み（separate_toes）は使わない（水かきの手前にギザギザが残るため）
-v, f = simplify(straighten_soft(sv), sf, int(70000 * SCALE) - 30000)
+# 手と足（手根骨・足根骨より先）は、元データの細かさのまま使う（追加指示8。簡略化するのは体の残りだけ）
+HF_BONE = re.compile(r'phalanx|metacarp|metatars|scaphoid|lunate|triquetr|pisiform|trapezium|trapezoid|capitate|hamate|'
+                     r'talus|calcane|navicular|cuboid|cuneiform|sesamoid', re.I)
+HF_FULL = os.environ.get('HF_FULL', '1') != '0'
+
+
+def is_hf_bone(fid):
+    return bool(HF_BONE.search(name_of(fid)[1] or ''))
+
+
+def skin_hf_mask(v, f):
+    """皮膚の面のうち、いちばん近い骨が手・足の骨である面（手首・足首より先）"""
+    from scipy.spatial import cKDTree
+    pts, lab = [], []
+    for fid in bones:
+        bv, _ = load_obj(fid)
+        bv = straighten_bone(fid, bv)[::4]
+        pts.append(bv)
+        lab.append(np.full(len(bv), is_hf_bone(fid)))
+    pts, lab = np.concatenate(pts), np.concatenate(lab)
+    c = v[f].mean(axis=1)
+    _, k = cKDTree(pts).query(c)
+    m = lab[k].astype(float)
+    # となりの面と多数決でならし、境目をなめらかにする
+    from scipy.sparse import coo_matrix
+    nfc = len(f)
+    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    fid_ = np.tile(np.arange(nfc), 3)
+    vf = coo_matrix((np.ones(len(e)), (np.concatenate([f[:, 0], f[:, 1], f[:, 2]]), fid_)), shape=(len(v), nfc)).tocsr()
+    for _ in range(4):
+        vm = (vf @ m) / np.maximum(vf.sum(axis=1).A1, 1)
+        m = vm[f].mean(axis=1)
+    return m > 0.5
+
+
+sv2, sf2 = weld(straighten_soft(sv), sf)
+if HF_FULL:
+    hf = skin_hf_mask(sv2, sf2)
+    tgt = int((int(70000 * SCALE) - 30000) * (~hf).sum() / len(sf2))
+    fa = sf2[~hf]
+    ua = np.unique(fa)
+    ra = -np.ones(len(sv2), dtype=np.int64)
+    ra[ua] = np.arange(len(ua))
+    av, af = fast_simplification.simplify(sv2[ua].astype(np.float32), ra[fa].astype(np.int32), target_count=tgt, preserve_border=True)
+    av, af = np.asarray(av, dtype=np.float64), np.asarray(af, dtype=np.int64)
+    fb = sf2[hf]
+    ub = np.unique(fb)
+    rb = -np.ones(len(sv2), dtype=np.int64)
+    rb[ub] = np.arange(len(ub))
+    v, f = weld(np.concatenate([av, sv2[ub]]), np.concatenate([af, rb[fb] + len(av)]))
+    print('skin 手足（元の細かさ）', int(hf.sum()), '面、体の残り', len(fa), '→', len(af), '面')
+else:
+    v, f = simplify(sv2, sf2, int(70000 * SCALE) - 30000)
 v, f = rebuild_toes(v, f)
 write_layer('skin', [({'id': SKIN_ID, 'fma': 'FMA7163', 'en': 'skin', 'ja': '皮膚', 'kana': 'ひふ'}, v, f)], pq=0.1)
 
 
-def per_part(files, total_budget, min_tris, kind):
+def per_part(files, total_budget, min_tris, kind, full=False):
     raw = []
     for fid in files:
         v, f = load_obj(fid)
@@ -825,6 +877,8 @@ def per_part(files, total_budget, min_tris, kind):
     out = []
     for fid, v, f in raw:
         tgt = max(min_tris, int(len(f) * total_budget / tot))
+        if HF_FULL and kind == 'bone' and full and is_hf_bone(fid):
+            tgt = len(f)  # 手・足の骨は元の細かさのまま（追加指示8）
         nv, nf = simplify(v, f, tgt)
         cid, en, ja, kana = name_of(fid)
         out.append(({'id': fid, 'fma': cid, 'en': en, 'ja': ja or en, 'kana': kana or ''}, nv, nf))
@@ -832,7 +886,7 @@ def per_part(files, total_budget, min_tris, kind):
 
 
 bone_parts = per_part(bones, int(140000 * SCALE), int(160 * SCALE), 'bone')
-write_layer('bone', bone_parts)
+write_layer('bone', per_part(bones, int(140000 * SCALE), int(160 * SCALE), 'bone', full=True) if HF_FULL else bone_parts)
 write_layer('muscle', per_part(muscles, int(200000 * SCALE), int(120 * SCALE), 'muscle'))
 
 organ_parts = []
