@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFilter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 meta = json.load(open(os.path.join(ROOT, 'data/skin.json'), encoding='utf-8'))
 buf = open(os.path.join(ROOT, 'data/skin.bin'), 'rb').read()
-pos = np.frombuffer(buf, dtype='<i2', count=meta['posBytes'] // 2).reshape(-1, 3).astype(np.float64)
+pos = np.frombuffer(buf, dtype='<i2', count=meta['posBytes'] // 2).reshape(-1, 3).astype(np.float64) * meta.get('pq', 1)
 idx = np.frombuffer(buf, dtype='<u4' if meta['idx32'] else '<u2', offset=meta['idxOffset']).reshape(-1, 3)
 # 座標: x＝本人の左が＋、y＝上、z＝前。正面から見ると、本人の左は画面の右。
 

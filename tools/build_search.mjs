@@ -28,7 +28,7 @@ const skin = readLayer('skin');
 const sp = skin.meta.parts[0];
 const NV = sp.vn;
 const P = new Float32Array(NV * 3);
-for (let k = 0; k < NV * 3; k++) P[k] = skin.pos[sp.v0 * 3 + k];
+for (let k = 0; k < NV * 3; k++) P[k] = skin.pos[sp.v0 * 3 + k] * (skin.meta.pq || 1);
 // 頂点の法線（three.js の computeVertexNormals と同じ：面の法線を面積の重みで足す）
 const N = new Float32Array(NV * 3);
 for (let t = sp.i0; t < sp.i0 + sp.in; t += 3) {

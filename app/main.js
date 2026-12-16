@@ -4,7 +4,7 @@ import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 import { makeIndex, search } from './search.js';
 
-const VERSION = '0.12.0';
+const VERSION = '0.13.0';
 document.getElementById('ver').textContent = VERSION;
 // モデルは約95万面の1つだけ（2026-12-16 に依頼者が決め、軽い版と画質の切り替えは外した）
 localStorage.removeItem('quality'); // v0.5.0 の画質の切り替えで覚えた値は使わない
@@ -78,9 +78,10 @@ async function loadLayer(name, onProgress) {
   const idx = meta.idx32 ? new Uint32Array(buf.buffer, meta.idxOffset) : new Uint16Array(buf.buffer, meta.idxOffset);
   metas[name] = meta;
   const g = groups[name];
+  const pq = meta.pq || 1; // 位置の刻み（mm）。皮膚は 0.1mm（v0.13.0）
   meta.parts.forEach((p, pi) => {
     const f = new Float32Array(p.vn * 3);
-    for (let k = 0; k < p.vn * 3; k++) f[k] = pos[p.v0 * 3 + k];
+    for (let k = 0; k < p.vn * 3; k++) f[k] = pos[p.v0 * 3 + k] * pq;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(f, 3));
     const ii = idx.slice(p.i0, p.i0 + p.in);

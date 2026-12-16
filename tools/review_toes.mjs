@@ -16,7 +16,7 @@ const idx = meta.idx32 ? new Uint32Array(ab, meta.idxOffset) : new Uint16Array(a
 const sp = meta.parts[0];
 const NV = sp.vn;
 const P = new Float32Array(NV * 3);
-for (let k = 0; k < NV * 3; k++) P[k] = pos[sp.v0 * 3 + k];
+for (let k = 0; k < NV * 3; k++) P[k] = pos[sp.v0 * 3 + k] * (meta.pq || 1);
 const N = new Float32Array(NV * 3);
 for (let t = sp.i0; t < sp.i0 + sp.in; t += 3) {
   const a = idx[t], b = idx[t + 1], c = idx[t + 2];

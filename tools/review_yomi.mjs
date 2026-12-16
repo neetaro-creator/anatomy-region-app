@@ -12,7 +12,7 @@ for (const l of ['muscle', 'bone', 'organ']) rd(l + '.json').parts.forEach((p) =
 const ix = buildIndex(rd('landmarks.json'));
 const meta = rd('skin.json');
 const buf = fs.readFileSync(new URL('../data/skin.bin', import.meta.url));
-const pos = new Int16Array(buf.buffer, buf.byteOffset, meta.parts[0].vn * 3);
+const pos = Float32Array.from(new Int16Array(buf.buffer, buf.byteOffset, meta.parts[0].vn * 3), (x) => x * (meta.pq || 1));
 const dirs = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
 for (let i = 0; i < meta.parts[0].vn; i += 11) {
   for (const n of dirs) {

@@ -6,7 +6,7 @@ const lm = JSON.parse(fs.readFileSync(new URL('../data/landmarks.json', import.m
 const ix = buildIndex(lm);
 const meta = JSON.parse(fs.readFileSync(new URL('../data/skin.json', import.meta.url)));
 const buf = fs.readFileSync(new URL('../data/skin.bin', import.meta.url));
-const pos = new Int16Array(buf.buffer, buf.byteOffset, meta.parts[0].vn * 3);
+const pos = Float32Array.from(new Int16Array(buf.buffer, buf.byteOffset, meta.parts[0].vn * 3), (x) => x * (meta.pq || 1));
 const idx = meta.idx32 ? new Uint32Array(buf.buffer, buf.byteOffset + meta.idxOffset, meta.parts[0].in)
   : new Uint16Array(buf.buffer, buf.byteOffset + meta.idxOffset, meta.parts[0].in);
 const nv = meta.parts[0].vn;
