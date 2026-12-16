@@ -9,16 +9,17 @@
 <meta name="apple-mobile-web-app-title" content="部位名称">
 <meta name="theme-color" content="#000000">
 <title>3D 部位名称</title>
-<link rel="manifest" href="manifest.webmanifest?v=0.16.2">
+<link rel="manifest" href="manifest.webmanifest?v=0.17.0">
 <!-- ホーム画面のアイコン。iPhone は SVG を使わないので PNG。版を上げたら ?v= も上げる（端末に古い絵が残らないように） -->
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=0.16.2">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=0.16.2">
-<link rel="stylesheet" href="app/style.css?v=0.16.2">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=0.17.0">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=0.17.0">
+<link rel="stylesheet" href="app/style.css?v=0.17.0">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 </head>
 <body>
 <div id="stage"><canvas id="c"></canvas><svg id="ink"></svg>
   <div id="loading">モデルを読み込んでいます… <span id="prog"></span></div>
+  <button id="vSole" type="button" hidden aria-pressed="false">足底側を見る</button>
   <div id="viewTag" hidden></div>
   <button id="sBtn" type="button" aria-expanded="false" aria-controls="search">検索</button>
   <div id="search" hidden>
@@ -76,6 +77,6 @@
 </dialog>
 
 <!-- main.js と style.css にも ?v=版 を付ける（ブラウザに残った古い版と混ざらないように。版を上げたら一緒に上げる） -->
-<script type="module" src="app/main.js?v=0.16.2"></script>
+<script type="module" src="app/main.js?v=0.17.0"></script>
 </body>
 </html>

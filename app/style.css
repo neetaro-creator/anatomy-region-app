@@ -44,6 +44,9 @@ button, input { touch-action: manipulation; }
 /* 名称検索（右上のボタンと、上に開く候補の一覧） */
 #sBtn { position: absolute; right: 8px; top: 8px; z-index: 3; background: rgba(26,33,41,.9); color: #fff; border: 1px solid #5d9bd5; border-radius: 8px; padding: 8px 14px; font-size: 15px; font-weight: 700; }
 #sBtn[aria-expanded="true"] { background: #3d6b99; }
+#vSole { position: absolute; left: 8px; top: 8px; z-index: 3; background: rgba(26,33,41,.9); color: #fff; border: 1px solid #5d9bd5; border-radius: 8px; padding: 8px 12px; font-size: 15px; font-weight: 700; }
+#vSole[hidden] { display: none; }
+#vSole:not([hidden]) + #viewTag { top: 54px; } /* 左上のボタンと重ならないよう、足の視点では名前の札を一段下げる */
 #search { position: absolute; left: 6px; right: 6px; top: 52px; z-index: 4; background: rgba(20,26,33,.97); border: 1px solid #5d9bd5; border-radius: 10px; padding: 8px; max-height: calc(100% - 60px); display: flex; flex-direction: column; -webkit-user-select: text; user-select: text; }
 .sbar { display: flex; gap: 6px; }
 #sq { flex: 1; min-width: 0; font-size: 16px; padding: 8px 10px; border-radius: 8px; border: 1px solid #4a5a6c; background: #0e1318; color: #fff; }

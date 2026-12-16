@@ -4,7 +4,7 @@ import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 import { makeIndex, search } from './search.js';
 
-const VERSION = '0.16.2';
+const VERSION = '0.17.0';
 document.getElementById('ver').textContent = VERSION;
 // モデルは約95万面の1つだけ（2026-12-16 に依頼者が決め、軽い版と画質の切り替えは外した）
 localStorage.removeItem('quality'); // v0.5.0 の画質の切り替えで覚えた値は使わない
@@ -338,11 +338,20 @@ function footFrame(side) {
   return [box.getCenter(new THREE.Vector3()), Math.max(sz.x, sz.z)];
 }
 let handSide = null, footSide = null, tagTimer = 0;
+// 足の視点の面：甲側（dorsal）か足底側（plantar）。左上の「足底側を見る／甲側を見る」で替える（v0.17.0）。
+// footCur は、いま映している足（回したあとでも、左上のボタンは同じ足の反対の面へ移る）
+let footFace = 'dorsal', footCur = null;
+function soleBtn() {
+  const b = $('vSole');
+  b.hidden = !footCur;
+  b.textContent = footFace === 'plantar' ? '甲側を見る' : '足底側を見る';
+  b.setAttribute('aria-pressed', footFace === 'plantar');
+}
 function viewTag(text) {
   $('viewTag').textContent = text; $('viewTag').hidden = false;
   clearTimeout(tagTimer); tagTimer = setTimeout(() => ($('viewTag').hidden = true), 2500);
 }
-function view(v = 'front') {
+function view(v = 'front', flipFace = false) {
   let target = TARGET, d = fitDist(1900, 800);
   if (v === 'hand') {
     handSide = handSide === 'right' ? 'left' : 'right';
@@ -351,12 +360,15 @@ function view(v = 'front') {
     viewTag(handSide === 'right' ? '右手（手のひら側）' : '左手（手のひら側）');
   } else handSide = null;
   if (v === 'foot') {
-    footSide = footSide === 'right' ? 'left' : 'right';
+    if (flipFace) { footSide = footCur; footFace = footFace === 'plantar' ? 'dorsal' : 'plantar'; }
+    else footSide = footSide === 'right' ? 'left' : 'right';
+    footCur = footSide;
     const [c, span] = footFrame(footSide);
     target = c;
     d = fitDist(span * 1.1, span * 1.1);
-    viewTag(footSide === 'right' ? '右足（足の甲側）' : '左足（足の甲側）');
-  } else footSide = null;
+    viewTag((footSide === 'right' ? '右足' : '左足') + (footFace === 'plantar' ? '（足底側）' : '（足の甲側）'));
+  } else { footSide = null; footCur = null; footFace = 'dorsal'; }
+  soleBtn();
   if (v === 'head') {
     const top = skinGeo ? (skinGeo.computeBoundingBox(), skinGeo.boundingBox.max.y) : 1720;
     target = new THREE.Vector3(0, top - 130, 0);
@@ -364,7 +376,8 @@ function view(v = 'front') {
   }
   fly = null;
   controls.target.copy(target);
-  if (v === 'foot') camera.position.set(target.x, target.y + d * 0.8, target.z + d * 0.6); // 前の上（約53°）から見下ろす
+  if (v === 'foot' && footFace === 'plantar') camera.position.set(target.x, target.y - d * 0.94, target.z + d * 0.34); // 下（少し前）から見上げる。足趾が画面の上、かかと側が下
+  else if (v === 'foot') camera.position.set(target.x, target.y + d * 0.8, target.z + d * 0.6); // 前の上（約53°）から見下ろす
   else camera.position.set(target.x, target.y, target.z + (v === 'back' ? -1 : 1) * d);
   controls.update();
   for (const [id, k] of [['vFront', 'front'], ['vBack', 'back'], ['vHead', 'head'], ['vHand', 'hand'], ['vFoot', 'foot']]) { $(id).classList.toggle('on', k === v); $(id).setAttribute('aria-pressed', k === v); }
@@ -374,6 +387,7 @@ $('vBack').onclick = () => view('back');
 $('vHead').onclick = () => view('head');
 $('vHand').onclick = () => view('hand');
 $('vFoot').onclick = () => view('foot');
+$('vSole').onclick = () => { if (footCur) view('foot', true); };
 // 回したり拡大したりしたら、どのボタンの視点でもなくなる
 controls.addEventListener('start', () => { fly = null; handSide = null; footSide = null; for (const id of ['vFront', 'vBack', 'vHead', 'vHand', 'vFoot']) { $(id).classList.remove('on'); $(id).setAttribute('aria-pressed', false); } });
 
@@ -423,7 +437,7 @@ function flyTo(center, dir, size) {
   lastDest = { dir: dir.clone(), target: center.clone(), d };
   fly = { t0: performance.now(), t1: controls.target.clone(), t2: center.clone(), p1: camera.position.clone(), p2: center.clone().addScaledVector(dir, d) };
   for (const id of ['vFront', 'vBack', 'vHead', 'vHand', 'vFoot']) { $(id).classList.remove('on'); $(id).setAttribute('aria-pressed', false); }
-  handSide = null; footSide = null;
+  handSide = null; footSide = null; footCur = null; footFace = 'dorsal'; soleBtn();
 }
 // 部品のときの向き：その高さの体の厚みの中で、後ろ寄り（後ろ 3割より後ろ）なら後ろから、ほかは前から。
 // 左右に離れた部品は、少しその側から
@@ -434,32 +448,52 @@ function partDir(c) {
   return new THREE.Vector3(side, 0, back ? -1 : 1);
 }
 let bodyZ = []; // 高さ 2cm ごとの、皮膚の前後の端 [後ろ, 前]（mm）
-// 部品の向き：前・後ろ・外側の3つの向きから、部品の表面の点がほかの部品に隠れずに見える数を光線で数え、
-// いちばん多く見える向きから見る（大殿筋なら後ろ、腓骨なら前）。同じ数なら 前→後ろ→外側 の順で選ぶ
 const visRay = new THREE.Raycaster();
-function bestDir(meshes, c) {
-  const side = THREE.MathUtils.clamp(c.x / 300, -0.6, 0.6);
-  const cands = [new THREE.Vector3(side, 0, 1), new THREE.Vector3(side, 0, -1), new THREE.Vector3(Math.sign(c.x) || 1, 0, 0.25)].map((v) => v.normalize());
-  const own = new Set(meshes);
-  const others = pickables().filter((m) => !own.has(m));
-  const total = meshes.reduce((n, m) => n + m.geometry.attributes.position.count, 0);
-  const step = Math.max(1, Math.floor(total / 24));
-  const pts = [];
-  let k = 0;
+// 部品の向き（v0.17.0）：前・後ろ・外側・内側・下・上の6つの向きから、部品の表面に 20 点（面積に比例）を取り、
+// 各点からその向きへ出した光線が、ほかの部品と自分の別の所を何枚くぐるかを数える。
+// 点の重みは「向きに対する面の向き |n·d|」÷「1＋くぐる部品の数」。隠れていない点ほど大きく、深い筋でも覆う部品の少ない向きが選ばれる。
+// 光線の前に、その向きで取りうる上限（すべて見えたとき）を出し、今の最良の 1.1 倍に届かない向きは数えない。
+// 同じくらい（1.1 倍以内）なら 前→後ろ→外側→内側→下→上 の順を選ぶ。0.35 秒を超えたら、そこまでの最良にする（iPhone で待たせないように）。光線は 40cm まで
+function bestDir(meshes, c, budgetMs = 350) {
+  const t0 = performance.now();
+  const FAR = 400; // 光線は 40cm まで（体の厚みより長い）。それより遠い部品は数えない
+  // 隠すかもしれない部品だけを先に選ぶ（自分も入れる：自分の裏側の点は、自分の表側に隠れる）
+  let R = 0; for (const m of meshes) { const bs = m.geometry.boundingSphere; R = Math.max(R, bs.center.distanceTo(c) + bs.radius); }
+  const occ = pickables().filter((m) => { const bs = m.geometry.boundingSphere; return bs.center.distanceTo(c) <= R + FAR + bs.radius; });
+  const ray = visRay; ray.far = FAR;
+  const s = THREE.MathUtils.clamp(c.x / 300, -0.6, 0.6), sx = Math.sign(c.x) || 1;
+  const cands = [[s, 0, 1], [s, 0, -1], [sx, 0, 0.25], [-sx, 0, 0.25], [0, -1, 0.35], [0, 1, 0.35]].map((v) => new THREE.Vector3(...v).normalize());
+  let A = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Vector3(), n = new THREE.Vector3();
+  const area = (m, t, ix, p) => { a.fromBufferAttribute(p, ix[t]); b.fromBufferAttribute(p, ix[t + 1]); q.fromBufferAttribute(p, ix[t + 2]); b.sub(a); q.sub(a); return n.crossVectors(b, q).length() / 2; };
+  for (const m of meshes) { const p = m.geometry.attributes.position, ix = m.geometry.index.array; for (let t = 0; t < ix.length; t += 3) A += area(m, t, ix, p); }
+  const N = 20, step = A / N, pts = []; let acc = 0, nxt = step / 2;
   for (const m of meshes) {
-    const pos = m.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++, k++) if (k % step === 0) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i));
-  }
-  let best = cands[0], bestN = -1;
-  for (const d of cands) {
-    let n = 0;
-    for (const p of pts) {
-      visRay.set(p.clone().addScaledVector(d, 1.5), d);
-      visRay.far = 3000;
-      if (!visRay.intersectObjects(others, false).length) n++;
+    const p = m.geometry.attributes.position, ix = m.geometry.index.array;
+    for (let t = 0; t < ix.length && pts.length < N; t += 3) {
+      acc += area(m, t, ix, p);
+      if (acc >= nxt) {
+        nxt += step;
+        const nn = n.clone().normalize();
+        a.fromBufferAttribute(p, ix[t]); b.fromBufferAttribute(p, ix[t + 1]); q.fromBufferAttribute(p, ix[t + 2]);
+        pts.push([a.clone().add(b).add(q).divideScalar(3), nn]);
+      }
     }
-    if (n > bestN) { bestN = n; best = d; }
-    if (n >= pts.length * 0.8) break; // ほとんど見える向きが見つかったら、ほかの向きは数えない（iPhone で待たせないように）
+  }
+  let best = cands[0], bestS = -1;
+  for (const d of cands) {
+    if (bestS >= 0 && performance.now() - t0 > budgetMs) break;
+    let ub = 0; for (const [, nn] of pts) { const f = Math.abs(nn.dot(d)); if (f >= 0.2) ub += f; }
+    if (ub <= bestS * 1.1) continue;
+    let sc = 0;
+    for (const [p, nn] of pts) {
+      const f = Math.abs(nn.dot(d)); if (f < 0.2) continue;
+      ray.set(p.clone().addScaledVector(d, 1.0), d);
+      const hits = ray.intersectObjects(occ, false);
+      let k = 0; if (hits.length) { const seen = new Set(); for (const h of hits) seen.add(h.object); k = seen.size; }
+      sc += f / (1 + k);
+    }
+    if (sc > bestS * 1.1) { bestS = sc; best = d; }
   }
   return best;
 }
