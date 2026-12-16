@@ -807,10 +807,415 @@ def rebuild_toes(v, f, blend=0.0):
                 print('DEBUG', side, TOES[i], 's', round(float(ss_[0]), 1), 'dist', round(float(dd[0]), 1), 's_cut', round(TOE_CUT * lprox, 1))
     return allv[used], newid[allf]
 
+# ---- 足を距離の場で作り直す（v0.16.0、依頼者「足の指もっと3d詰めて」） ----
+# v0.13.0 の管の差し込み（rebuild_toes）では、足の皮膚の切り口と管の根もとに段が残った。
+# 足首より先を、元の皮膚（簡略化していない）からの符号付き距離の場にして、足趾の先の側を外し、
+# 足趾ごとの管の距離と「なめらかな和」でつなぎ、0 の面を取り出す（marching cubes）。
+# 根もとは丸い付け根（水かき）になり、段もとげも出ない。足首より上の体とは、輪どうしを三角形でつなぐ。
+FOOT_H = 0.6         # 距離の場の目の細かさ（mm）
+FOOT_K = 3.0         # 足と足趾をつなぐ丸みの大きさ（mm）
+FOOT_ERODE = 14.0    # 切り口に向かって足を細らせる量（mm）。足の甲が足趾へなだらかに下り、切り口で足はなくなる
+FOOT_ERODE_L = 16.0  # 細らせ始める、切り口の手前の長さ（mm）
+FOOT_TRIS = 35000    # 片足の面の数
+FOOT_BLUR = 0.9      # 距離の場をならす幅（mm）
+FOOT_SEAM = 8.0      # 足首のつなぎ目をならす幅（mm）
+FOOT_FALL0 = 22.0    # 足趾の中心線からこの距離までは、足を細らせる効き目がいっぱい
+FOOT_FALL1 = 36.0    # この距離で効き目が 0（そのあいだはなだらかに）
+TOE_JOINT = 0.06     # 関節のところを太らせる割合
+TOE_JOINT_W = 2.2    # その幅（mm）
+TOE_PAD = 0.10       # 末節の腹（足底側）をふくらませる割合
+
+
+def _toe_params(vv):
+    """足趾ごとの管の形（中心線・向き・太さ）を、元の皮膚の点 vv から測る。"""
+    UPW = np.array([0.0, 1.0, 0.0])
+    out = {}
+    for side, lines in TOE_AX.items():
+        res = [poly_closest(vv, P) for P, _ in lines]
+        D = np.stack([r[3] for r in res], axis=1)
+        nearest = D.argmin(axis=1)
+        dmin = D.min(axis=1)
+        smooth = [_smooth_line(P, ext=12.0) for P, _ in lines]
+        toes = []
+        for i, (P, lprox) in enumerate(lines):
+            m = np.where((nearest == i) & (dmin < 22))[0]
+            q, s, u = res[i][0][m], res[i][1][m], res[i][2][m]
+            o = vv[m] - q
+            al = (o * u).sum(1)
+            se = s + np.where((s <= 1e-6) | (s >= s.max() - 1e-6), al, 0)
+            up = UPW - (u @ UPW)[:, None] * u
+            up /= np.linalg.norm(up, axis=1, keepdims=True)
+            Lv = np.cross(u, up)
+            lat = (o * Lv).sum(1); ver = (o * up).sum(1)
+            s_cut = TOE_CUT * lprox
+            s_tip = float(np.percentile(se, 99.5))
+            bins = np.arange(s_cut - 6, s_tip - 4, 1.5)
+            bu, bd, bp, bn, wv = [], [], [], [], []
+            for b0 in bins:
+                k = (se >= b0) & (se < b0 + 1.5)
+                cen = k & (np.abs(lat) < 2.5)
+                mid = k & (np.abs(ver - np.median(ver[k]) if k.any() else ver) < 2.5)
+                bu.append(np.percentile(ver[cen], 90) if (cen & (ver > 0)).sum() >= 2 else np.nan)
+                bd.append(-np.percentile(ver[cen], 10) if (cen & (ver < 0)).sum() >= 2 else np.nan)
+                bp.append(np.percentile(lat[mid], 92) if (mid & (lat > 0)).sum() >= 2 else np.nan)
+                bn.append(-np.percentile(lat[mid], 8) if (mid & (lat < 0)).sum() >= 2 else np.nan)
+                wv.append(max(k.sum(), 1) ** 0.5)
+            bins = bins + 0.75; wv = np.array(wv)
+            ss, C = smooth[i]
+            keep = (ss >= s_cut - 14) & (ss <= s_tip)
+            ss, C = ss[keep], C[keep]
+            T, U, Lx = _frames(C)
+            BU = np.maximum(_fit(bins, np.array(bu), wv, ss), 2.5)
+            BD = np.maximum(_fit(bins, np.array(bd), wv, ss), 2.5)
+            BP = np.maximum(_fit(bins, np.array(bp), wv, ss), 2.5)
+            BN = np.maximum(_fit(bins, np.array(bn), wv, ss), 2.5)
+            far = ss >= s_cut + 0.5 * (s_tip - s_cut)
+            if far.any():
+                BU = np.minimum(BU, np.median(BU[far]) * TOE_GROW); BD = np.minimum(BD, np.median(BD[far]) * TOE_GROW)
+                BP = np.minimum(BP, np.median(BP[far]) * TOE_GROW); BN = np.minimum(BN, np.median(BN[far]) * TOE_GROW)
+            for j in (i - 1, i + 1):
+                if 0 <= j < len(lines):
+                    Cj = smooth[j][1]
+                    dd = np.linalg.norm(C[:, None, :] - Cj[None, :, :], axis=2)
+                    dv = Cj[dd.argmin(axis=1)] - C
+                    H = np.linalg.norm(dv, axis=1) / 2 - TOE_TUBE_GAP
+                    pos = (dv * Lx).sum(1) >= 0
+                    natural = 0.62 * (BU + BD)
+                    BP = np.where(pos, np.minimum(natural, np.maximum(H, 2.5)), BP)
+                    BN = np.where(~pos, np.minimum(natural, np.maximum(H, 2.5)), BN)
+            # 関節（骨の折れ線の点）の、中心線に沿った位置
+            seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
+            sj = np.cumsum(seg)[:-1]
+            toes.append(dict(ss=ss, C=C, T=T, U=U, Lx=Lx, BU=BU, BD=BD, BP=BP, BN=BN,
+                             s_cut=s_cut, s_tip=s_tip, cap=0.5 * float(BU[-1] + BD[-1]), sj=sj, sd=float(np.cumsum(seg)[-2]) if len(seg) > 1 else 0.0))
+        out[side] = toes
+    return out
+
+
+def _tube_sdf(p, t):
+    """足趾の管までの、おおよその符号付き距離（内が負）。先と根もとは丸める。"""
+    from scipy.spatial import cKDTree
+    ss, C, T, U, Lx = t['ss'], t['C'], t['T'], t['U'], t['Lx']
+    _, j = cKDTree(C).query(p)
+    o = p - C[j]
+    a = (o * T[j]).sum(1); x = (o * Lx[j]).sum(1); y = (o * U[j]).sum(1)
+    s = ss[j] + a
+    jo = np.zeros(len(p))
+    for sj in t['sj']:
+        jo = np.maximum(jo, np.exp(-0.5 * ((s - sj) / TOE_JOINT_W) ** 2))
+    g = 1 + TOE_JOINT * jo
+    # 末節の腹（足底側）は、先へ向かってふくらむ
+    pad = 1 + TOE_PAD * np.clip((s - t['sd']) / max(t['s_tip'] - t['sd'], 1e-3), 0, 1) * np.clip(1 - (s - (t['s_tip'] - t['cap'])) / t['cap'], 0, 1)
+    ax = np.where(x >= 0, t['BP'][j], t['BN'][j]) * g
+    ay = np.where(y >= 0, t['BU'][j] * g, t['BD'][j] * g * pad)
+    pw = TOE_POW
+    e = ((np.abs(x) / ax) ** pw + (np.abs(y) / ay) ** pw) ** (1 / pw)
+    r = np.minimum(ax, ay)
+    s0 = t['s_tip'] - t['cap']
+    tz = np.clip((s - s0) / t['cap'], 0, None)
+    rz = np.clip((t['ss'][0] + 2 - s) / 4.0, 0, None)  # 根もとの端も閉じる（足の中に隠れる）
+    e3 = np.sqrt(e ** 2 + tz ** 2 + rz ** 2)
+    return (e3 - 1) * r
+
+
+def _smin(a, b, k):
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
+    return b * (1 - h) + a * h - k * h * (1 - h)
+
+
+def _loop(fc, near, allloops=False):
+    """面 fc の開いた縁のうち、点の条件 near を満たす輪を、順に並べて返す。"""
+    e = np.concatenate([fc[:, [0, 1]], fc[:, [1, 2]], fc[:, [2, 0]]])
+    key = np.sort(e, axis=1)
+    _, inv, cnt = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    b = e[cnt[inv.ravel()] == 1]
+    b = b[near[b[:, 0]] & near[b[:, 1]]]
+    nxt = {int(a): int(c) for a, c in b}
+    loops, seen = [], set()
+    for st in nxt:
+        if st in seen:
+            continue
+        lp, cur = [], st
+        while cur not in seen and cur in nxt:
+            seen.add(cur); lp.append(cur); cur = nxt[cur]
+        loops.append(lp)
+    if allloops:
+        return loops
+    return max(loops, key=len)
+
+
+def _clip_plane(V, F, c, below, region):
+    """面 F のうち region（点の条件）に触れる面を、平面 y=c で切り、below なら下側を残す。ほかの面はそのまま残す。"""
+    d = V[:, 1] - c
+    if not below:
+        d = -d
+    inreg = region[F].any(1)
+    keep = ~inreg | (d[F] <= 0).all(1)
+    keep &= ~(inreg & (d[F] > 0).all(1)) | ~inreg
+    cross = inreg & ~((d[F] <= 0).all(1)) & ~((d[F] > 0).all(1))
+    newv = []
+    ekey = {}
+    nV = len(V)
+
+    def cut(i, j):
+        k = (min(i, j), max(i, j))
+        if k not in ekey:
+            t = d[i] / (d[i] - d[j])
+            ekey[k] = nV + len(newv)
+            newv.append(V[i] + t * (V[j] - V[i]))
+        return ekey[k]
+    tri = []
+    for f_ in F[cross]:
+        ins = [x for x in f_ if d[x] <= 0]
+        # 頂点の並びを保って切る
+        out = []
+        for k in range(3):
+            i, j = f_[k], f_[(k + 1) % 3]
+            if d[i] <= 0:
+                out.append(i)
+            if (d[i] <= 0) != (d[j] <= 0):
+                out.append(cut(i, j))
+        for k in range(1, len(out) - 1):
+            tri.append([out[0], out[k], out[k + 1]])
+    V2 = np.concatenate([V, np.array(newv).reshape(-1, 3)])
+    F2 = np.concatenate([F[keep & ~cross], np.array(tri, dtype=np.int64).reshape(-1, 3)])
+    return V2, F2
+
+
+def _bridge(V, la, lb, cen):
+    """輪 la と輪 lb（どちらも cen のまわりを回る）を三角形でつなぐ。"""
+    def ang(l):
+        d = V[l] - cen
+        return np.arctan2(d[:, 2], d[:, 0])
+    aa, ab = ang(la), ang(lb)
+    # 向きをそろえる（角度が増える向き）
+    if np.median(np.diff(np.unwrap(aa))) < 0:
+        la, aa = la[::-1], aa[::-1]
+    if np.median(np.diff(np.unwrap(ab))) < 0:
+        lb, ab = lb[::-1], ab[::-1]
+    ia, ib = int(np.argmin(np.abs((aa + np.pi) % (2 * np.pi)))), 0
+    ib = int(np.argmin(np.abs(((ab - aa[ia]) + np.pi) % (2 * np.pi) - np.pi)))
+    la = np.roll(la, -ia); lb = np.roll(lb, -ib)
+    ua = np.unwrap(ang(la)); ub = np.unwrap(ang(lb))
+    ua -= ua[0]; ub -= ub[0]
+    ua = np.append(ua, 2 * np.pi); ub = np.append(ub, 2 * np.pi)
+    la = np.append(la, la[0]); lb = np.append(lb, lb[0])
+    i = j = 0; tri = []
+    while i < len(la) - 1 or j < len(lb) - 1:
+        if j >= len(lb) - 1 or (i < len(la) - 1 and ua[i + 1] <= ub[j + 1]):
+            tri.append([la[i], la[i + 1], lb[j]]); i += 1
+        else:
+            tri.append([la[i], lb[j + 1], lb[j]]); j += 1
+    return np.array(tri)
+
+
+def rebuild_feet(v, f, ov, of):
+    """v, f: 体の皮膚（足も含む）。ov, of: 簡略化していない元の皮膚。足首より先を作り直して返す。"""
+    from scipy.spatial import cKDTree
+    from scipy import ndimage
+    from skimage.measure import marching_cubes
+    params = _toe_params(ov)
+    y0 = OFF[1] + FOOT_Y
+    add_v, add_f, bridges = [], [], []
+    # 元の皮膚の面から、細かく点を取る（面の向きも持つ）
+    tri = ov[of]
+    nrm = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    area = np.linalg.norm(nrm, axis=1) / 2
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
+    for side, toes in params.items():
+        sgn = np.sign(np.mean([t['C'][:, 0].mean() for t in toes]) - OFF[0])
+        sel = (ov[:, 1] < y0 + 10) & ((ov[:, 0] - OFF[0]) * sgn > 0)
+        lo = ov[sel].min(0) - 6; hi = ov[sel].max(0) + 6
+        hi[1] = y0 + 4
+        fs = (tri[:, :, 1].min(1) < y0 + 12) & (((tri[:, :, 0].mean(1) - OFF[0]) * sgn) > 0)
+        # 面ごとに、広さに応じた数の点（0.3mm おきくらい）
+        n_s = np.maximum(1, (area[fs] / 0.09).astype(int))
+        fi = np.repeat(np.where(fs)[0], n_s)
+        r1 = np.random.default_rng(0).random(len(fi)); r2 = np.random.default_rng(1).random(len(fi))
+        sq = np.sqrt(r1)
+        pts = tri[fi, 0] * (1 - sq)[:, None] + tri[fi, 1] * (sq * (1 - r2))[:, None] + tri[fi, 2] * (sq * r2)[:, None]
+        pn = nrm[fi]
+        kd = cKDTree(pts)
+        h = FOOT_H
+        shape = np.ceil((hi - lo) / h).astype(int) + 1
+        # 点の入る目を壁にして、外からの塗りつぶしで中と外を分ける
+        vi = np.clip(np.round((pts - lo) / h).astype(int), 0, shape - 1)
+        wall = np.zeros(shape, bool); wall[vi[:, 0], vi[:, 1], vi[:, 2]] = True
+        wall = ndimage.binary_dilation(wall)  # すき間から外が中へ回り込まないよう、壁を厚くする
+        lab, _ = ndimage.label(~wall)
+        border = np.zeros(shape, bool)
+        border[0, :, :] = border[-1, :, :] = True
+        border[:, 0, :] = True
+        border[:, :, 0] = border[:, :, -1] = True
+        outl = np.unique(lab[border & ~wall]); outl = outl[outl > 0]
+        outside = np.isin(lab, outl)
+        del lab
+        edt = ndimage.distance_transform_edt(~wall).astype(np.float32) * h
+        # 壁の目は、いちばん近い壁でない目の中・外に従う
+        _, ind = ndimage.distance_transform_edt(wall, return_indices=True)
+        ins = ~outside[ind[0], ind[1], ind[2]]
+        del ind
+        sdf = np.where(ins, -edt, edt).astype(np.float32)
+        # 面の近く（4 目以内）は、点までの正しい距離に、中・外の符号を付ける
+        bi = np.argwhere(edt < 4.5 * h)
+        bp_ = lo + bi * h
+        du, ii = kd.query(bp_, workers=-1)
+        sg = np.where(ins[bi[:, 0], bi[:, 1], bi[:, 2]], -1.0, 1.0)
+        # 元の皮膚には、中に重なった面（皮膚の内側の薄い面）がある。中の点は、外までの距離より近い面を数えない
+        edo = ndimage.distance_transform_edt(~outside).astype(np.float32) * h - 1.5 * h
+        eo = edo[bi[:, 0], bi[:, 1], bi[:, 2]]
+        du = np.where((sg < 0) & (du < eo - 1.0 * h), eo, du)
+        sdf = np.where(ins & (edo > 4.5 * h), -edo, sdf).astype(np.float32)
+        sdf[bi[:, 0], bi[:, 1], bi[:, 2]] = (sg * du).astype(np.float32)
+        del edo
+        del edt, outside, wall, ins
+        sdf = ndimage.gaussian_filter(sdf, FOOT_BLUR / FOOT_H)  # 点から測った距離の細かいでこぼこをならす
+        sdf0 = sdf.copy() if os.environ.get('DUMP_FEET') else None
+        # 足趾のあたり（中心線から 25mm 以内）だけ、足趾の先の側を外し、管とつなぐ
+        allC = np.concatenate([t['C'] for t in toes])
+        tl = np.concatenate([np.full(len(t['C']), k) for k, t in enumerate(toes)])
+        tj = np.concatenate([np.arange(len(t['C'])) for t in toes])
+        blo = np.floor((allC.min(0) - FOOT_FALL1 - 2 - lo) / h).astype(int).clip(0); bhi = np.ceil((allC.max(0) + FOOT_FALL1 + 2 - lo) / h).astype(int).clip(None, shape - 1)
+        sub = np.stack(np.meshgrid(*[np.arange(blo[d], bhi[d] + 1) for d in range(3)], indexing='ij'), -1).reshape(-1, 3)
+        G = lo + sub * h
+        dax, kk = cKDTree(allC).query(G, distance_upper_bound=FOOT_FALL1 + 1, workers=-1)
+        ok = np.isfinite(dax)
+        sub, G, dax, kk = sub[ok], G[ok], dax[ok], kk[ok]
+        # 足趾ごとの、中心線までの距離と、中心線に沿った位置。近い足趾ほど重く混ぜる（足趾の境でギザギザにしない）
+        DS, SS = [], []
+        for t in toes:
+            dk, jk = cKDTree(t['C']).query(G, workers=-1)
+            o = G - t['C'][jk]
+            DS.append(dk); SS.append(t['ss'][jk] + (o * t['T'][jk]).sum(1))
+        DS = np.stack(DS, 1); SS = np.stack(SS, 1)
+        W = np.exp(-(DS - DS.min(1, keepdims=True)) / 3.0); W /= W.sum(1, keepdims=True)
+        sc = np.array([t['s_cut'] for t in toes])[None, :]
+        ramp = np.clip((SS - (sc - FOOT_ERODE_L)) / (FOOT_ERODE_L + 2), 0, 1)
+        ramp = ramp * ramp * (3 - 2 * ramp)
+        fall = np.clip(1 - (DS.min(1) - FOOT_FALL0) / (FOOT_FALL1 - FOOT_FALL0), 0, 1)  # 中心線から FOOT_FALL1 mm で効き目を 0 に（範囲の縁で場が跳ばないように）
+        fall = fall * fall * (3 - 2 * fall)
+        ero = (W * ramp).sum(1) * FOOT_ERODE * fall
+        cut = (W * (SS - sc)).sum(1) - 4.0 - 60 * (1 - fall)
+        f0 = sdf[sub[:, 0], sub[:, 1], sub[:, 2]].astype(np.float64)
+        foot = np.maximum(f0 + ero, cut)
+        tube = np.full(len(G), 1e3)
+        for t in toes:
+            tube = np.minimum(tube, _tube_sdf(G, t))
+        sdf[sub[:, 0], sub[:, 1], sub[:, 2]] = _smin(foot, tube, FOOT_K).astype(np.float32)
+        if os.environ.get('DEBUG_FEET'):
+            kdG = cKDTree(G)
+            for t in toes:
+                for sx in (t['s_cut'] - 10, t['s_cut'], t['s_cut'] + 8, t['s_tip'] - 5):
+                    j = int(np.clip(np.searchsorted(t['ss'], sx), 0, len(t['ss']) - 1))
+                    dq, q = kdG.query(t['C'][j])
+                    print('DEBUG feet', side, round(sx - t['s_cut'], 1), 'dq', round(float(dq), 2), 'f0', round(float(f0[q]), 1), 'ero', round(float(ero[q]), 1), 'cut', round(float(cut[q]), 1), 'tube', round(float(tube[q]), 1), 'fld', round(float(_smin(foot, tube, FOOT_K)[q]), 1))
+        fld = sdf
+        if os.environ.get('DUMP_FEET') and side == '右':
+            np.savez(os.environ['DUMP_FEET'], fld=fld, lo=lo, h=h, sdf0=sdf0, C=np.concatenate([t['C'] for t in toes]), CN=np.array([len(t['C']) for t in toes]))
+        mv, mf, _, _ = marching_cubes(fld.astype(np.float32), level=0.0, spacing=(h, h, h))
+        mv = mv + lo
+        mf = mf.astype(np.int64)
+        # 外向きにそろえる
+        cn = mv[mf].mean(1)
+        fn = np.cross(mv[mf[:, 1]] - mv[mf[:, 0]], mv[mf[:, 2]] - mv[mf[:, 0]])
+        if (fn * (cn - cn.mean(0))).sum() < 0:
+            mf = mf[:, [0, 2, 1]]
+        # 足首の高さより上と、場の縁の面を外す
+        okf = mv[mf][:, :, 1].min(1) < y0 + 3 * h
+        # 一番大きなつながりだけ残す
+        mf = mf[okf]
+        import scipy.sparse as sp
+        nV = len(mv)
+        A = sp.coo_matrix((np.ones(len(mf) * 3), (mf[:, [0, 1, 2]].ravel(), mf[:, [1, 2, 0]].ravel())), shape=(nV, nV))
+        ncomp, cl = sp.csgraph.connected_components(A, directed=False)
+        big = np.bincount(cl[mf[:, 0]]).argmax()
+        mf = mf[cl[mf[:, 0]] == big]
+        u_ = np.unique(mf); rm = -np.ones(nV, np.int64); rm[u_] = np.arange(len(u_))
+        mv, mf = mv[u_], rm[mf]
+        mv, mf = weld(mv, mf)
+        print('foot', side, '取り出した面', len(mf))
+        mv, mf = _clip_plane(mv, mf, y0, below=True, region=np.ones(len(mv), bool))
+        mv, mf = weld(mv, mf)
+        sv_, sf_ = fast_simplification.simplify(mv.astype(np.float32), mf.astype(np.int32), target_count=FOOT_TRIS, preserve_border=True)
+        mv, mf = np.asarray(sv_, np.float64), np.asarray(sf_, np.int64)
+        # 体の側：この足の、足首の高さより下を平面で切って外す
+        reg = ((v[:, 0] - OFF[0]) * sgn > 0) & (v[:, 1] < y0 + 40)
+        nb = len(f)
+        v, f = _clip_plane(v, f, y0, below=False, region=reg)
+        # 作り直した足の側：平面より上を切る
+        mv, mf = _clip_plane(mv, mf, y0, below=True, region=np.ones(len(mv), bool))
+        add_v.append(mv); add_f.append(mf)
+        print('foot', side, '面', len(mf), '体の面', nb, '→', len(f))
+        if os.environ.get('DEBUG_FEET'):
+            for nm_, VV, FF in (('体', v, f), ('足', mv, mf)):
+                e_ = np.concatenate([FF[:, [0, 1]], FF[:, [1, 2]], FF[:, [2, 0]]]); k_ = np.sort(e_, 1)
+                u_, inv_, c_ = np.unique(k_, axis=0, return_inverse=True, return_counts=True)
+                bb = e_[c_[inv_.ravel()] == 1]
+                yy = VV[bb[:, 0], 1] - OFF[1]
+                sel_ = (yy < 200) & ((VV[bb[:, 0], 0] - OFF[0]) * sgn > 0)
+                print('DEBUG 縁', nm_, side, int(sel_.sum()), np.histogram(yy[sel_], bins=[0, 119, 120.5, 124, 150, 200])[0])
+    # つなぐ
+    fk = f
+    base = len(v)
+    allv = [v]; allf = [fk]
+    nV = base
+    for (mv, mf), side in zip(zip(add_v, add_f), params.keys()):
+        allv.append(mv); allf.append(mf + nV)
+        nV += len(mv)
+    V = np.concatenate(allv); F = np.concatenate(allf)
+    extra_v = []
+    for k, side in enumerate(params.keys()):
+        toes = params[side]
+        sgn = np.sign(np.mean([t['C'][:, 0].mean() for t in toes]) - OFF[0])
+        nearb = (np.abs(V[:, 1] - y0) < 25) & ((V[:, 0] - OFF[0]) * sgn > 0)
+        st = base + sum(len(x) for x in add_v[:k])
+        isb = np.zeros(len(V), bool); isb[:base] = True
+        ism = np.zeros(len(V), bool); ism[st:st + len(add_v[k])] = True
+        la = np.array(_loop(F, nearb & isb)); lb = np.array(_loop(F, nearb & ism))
+        cen = np.concatenate([V[la], V[lb]]).mean(0)
+        br = _bridge(V, la, lb, cen)
+        # 向きを体の面に合わせる（輪の縁の向きと逆向きの辺を使う）
+        e0 = (la[0], la[1])
+        fa = F[np.isin(F, la).sum(1) >= 2]
+        own = any(((r[0], r[1]) == e0 or (r[1], r[2]) == e0 or (r[2], r[0]) == e0) for r in fa)
+        has = any(((r[0], r[1]) == e0 or (r[1], r[2]) == e0 or (r[2], r[0]) == e0) for r in br)
+        if own == has:
+            br = br[:, [0, 2, 1]]
+        bridges.append(br)
+        print('foot', side, 'つなぎ', len(la), len(lb), '面', len(br))
+        # 体の側の切り口に、ほかの輪（元の皮膚の内側にある薄い面の切り口）が残れば、扇の形でふさぐ（脚の中に隠れる）
+        for lp in _loop(F, nearb & isb, allloops=True):
+            if len(lp) < 3 or set(lp) & set(la.tolist()):
+                continue
+            ci = len(V) + len(extra_v)
+            extra_v.append(V[lp].mean(0))
+            cap = np.array([[lp[i], lp[(i + 1) % len(lp)], ci] for i in range(len(lp))])
+            # 縁の向き（a→b）を持つ面と逆向きにする
+            cap = cap[:, [1, 0, 2]]
+            bridges.append(cap)
+            print('foot', side, '内側の切り口をふさぐ', len(lp))
+    F = np.concatenate([F] + bridges)
+    if extra_v:
+        V = np.concatenate([V, np.array(extra_v)])
+    # つなぎ目（足首の高さ）の上下 FOOT_SEAM mm の点を、となりの点との平均へ少しずつ寄せる
+    import scipy.sparse as sp
+    near = np.abs(V[:, 1] - y0) < FOOT_SEAM
+    A = sp.coo_matrix((np.ones(len(F) * 3), (F.ravel(), F[:, [1, 2, 0]].ravel())), shape=(len(V), len(V)))
+    A = ((A + A.T) > 0).astype(np.float64)
+    deg = np.asarray(A.sum(1)).ravel(); deg[deg == 0] = 1
+    wgt = (np.clip(1 - np.abs(V[:, 1] - y0) / FOOT_SEAM, 0, 1) * near)[:, None]
+    for _ in range(10):
+        V = V + 0.5 * wgt * ((A @ V) / deg[:, None] - V)
+    used = np.zeros(len(V), bool); used[F.ravel()] = True
+    nid = -np.ones(len(V), np.int64); nid[used] = np.arange(used.sum())
+    return V[used], nid[F]
+
+
 # 皮膚
 # 簡略化してから足趾を作り直す（簡略化は開いた縁を守らないので、切り口を作ってから簡略化すると縁がとげになる）。
 # v0.12.0 の切れ込み（separate_toes）は使わない（水かきの手前にギザギザが残るため）
 # 手と足（手根骨・足根骨より先）は、元データの細かさのまま使う（追加指示8。簡略化するのは体の残りだけ）
+FOOT_Y = 120.0       # この高さ（足の裏から mm）より下を作り直す
 HF_BONE = re.compile(r'phalanx|metacarp|metatars|scaphoid|lunate|triquetr|pisiform|trapezium|trapezoid|capitate|hamate|'
                      r'talus|calcane|navicular|cuboid|cuneiform|sesamoid', re.I)
 HF_FULL = os.environ.get('HF_FULL', '1') != '0'
@@ -855,6 +1260,9 @@ def skin_hf_mask(v, f):
 sv2, sf2 = weld(straighten_soft(sv), sf)
 if HF_FULL:
     hf = skin_hf_mask(sv2, sf2)
+    if os.environ.get('FEET_OLD') is None:
+        # 足は足首より下を距離の場で作り直すので、元の細かさで残すのは手だけ（足首のまわりに継ぎ目を二つ作らない）
+        hf &= sv2[sf2].mean(1)[:, 1] > OFF[1] + FOOT_Y + 60
     tgt = int((int(70000 * SCALE) - 30000) * (~hf).sum() / len(sf2))
     fa = sf2[~hf]
     ua = np.unique(fa)
@@ -866,12 +1274,19 @@ if HF_FULL:
     ub = np.unique(fb)
     rb = -np.ones(len(sv2), dtype=np.int64)
     rb[ub] = np.arange(len(ub))
+    # 簡略化は 32 ビットで計算するので、縁の点がわずかにずれる。手足の側の同じ点にそろえてからまとめる（つなぎ目にすき間を残さない）
+    from scipy.spatial import cKDTree as _KD
+    dd_, jj_ = _KD(sv2[ub]).query(av, distance_upper_bound=0.01)
+    hit = np.isfinite(dd_)
+    av[hit] = sv2[ub][jj_[hit]]
     v, f = weld(np.concatenate([av, sv2[ub]]), np.concatenate([af, rb[fb] + len(av)]))
     print('skin 手足（元の細かさ）', int(hf.sum()), '面、体の残り', len(fa), '→', len(af), '面')
 else:
     v, f = simplify(sv2, sf2, int(70000 * SCALE) - 30000)
-v, f = rebuild_toes(v, f)
+v, f = rebuild_feet(v, f, sv2, sf2) if os.environ.get('FEET_OLD') is None else rebuild_toes(v, f)
 write_layer('skin', [({'id': SKIN_ID, 'fma': 'FMA7163', 'en': 'skin', 'ja': '皮膚', 'kana': 'ひふ'}, v, f)], pq=0.1)
+if os.environ.get('SKIN_ONLY'):
+    sys.exit(0)  # 試すときに皮膚だけ作る
 
 
 def per_part(files, total_budget, min_tris, kind, full=False):
