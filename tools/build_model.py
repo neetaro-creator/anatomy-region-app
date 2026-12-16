@@ -820,6 +820,13 @@ def is_hf_bone(fid):
     return bool(HF_BONE.search(name_of(fid)[1] or ''))
 
 
+HF_MUSCLE = re.compile(r'hand|foot|finger|toe|digit|pollicis|hallucis|lumbrical|interosse|thenar|plantar\b|plantae|palmar', re.I)
+
+
+def is_hf_muscle(fid):
+    return bool(HF_MUSCLE.search(name_of(fid)[1] or ''))
+
+
 def skin_hf_mask(v, f):
     """皮膚の面のうち、いちばん近い骨が手・足の骨である面（手首・足首より先）"""
     from scipy.spatial import cKDTree
@@ -877,8 +884,8 @@ def per_part(files, total_budget, min_tris, kind, full=False):
     out = []
     for fid, v, f in raw:
         tgt = max(min_tris, int(len(f) * total_budget / tot))
-        if HF_FULL and kind == 'bone' and full and is_hf_bone(fid):
-            tgt = len(f)  # 手・足の骨は元の細かさのまま（追加指示8）
+        if HF_FULL and full and (is_hf_bone(fid) if kind == 'bone' else is_hf_muscle(fid)):
+            tgt = len(f)  # 手・足の骨と筋は元の細かさのまま（追加指示8）
         nv, nf = simplify(v, f, tgt)
         cid, en, ja, kana = name_of(fid)
         out.append(({'id': fid, 'fma': cid, 'en': en, 'ja': ja or en, 'kana': kana or ''}, nv, nf))
@@ -887,7 +894,7 @@ def per_part(files, total_budget, min_tris, kind, full=False):
 
 bone_parts = per_part(bones, int(140000 * SCALE), int(160 * SCALE), 'bone')
 write_layer('bone', per_part(bones, int(140000 * SCALE), int(160 * SCALE), 'bone', full=True) if HF_FULL else bone_parts)
-write_layer('muscle', per_part(muscles, int(200000 * SCALE), int(120 * SCALE), 'muscle'))
+write_layer('muscle', per_part(muscles, int(200000 * SCALE), int(120 * SCALE), 'muscle', full=True))
 
 organ_parts = []
 for fma, ja, col in ORGANS:
