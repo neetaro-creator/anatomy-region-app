@@ -38,16 +38,60 @@ for (let t = sp.i0; t < sp.i0 + sp.in; t += 3) {
   const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
   for (const v of [a, b, c]) { N[v * 3] += nx; N[v * 3 + 1] += ny; N[v * 3 + 2] += nz; }
 }
+// 外から見える面の法線（v0.16.2）。皮膚には内側に重なった面や巻き方の逆な面が少しあり、頂点の法線が内向きのことがある。
+// アプリのタップは当たった面の法線を見ている側へ向けて使うので、それと同じになるよう、10 の向き（水平 8・斜め上下 2）から
+// 見える面（z バッファでいちばん手前の面）の法線を見ている側へ向けて頂点に足す。どの向きからも見えない頂点は、
+// 皮膚の外の骨を外す扱いをしない（classify の noOut）。
+const VIS = new Float32Array(NV * 3), seen = new Uint8Array(NV);
+{
+  const CELL = 4, views = [];
+  for (let a = 0; a < 360; a += 45) { const r = (a * Math.PI) / 180; views.push([Math.sin(r), 0, Math.cos(r)]); }
+  views.push([0, 0.7071, 0.7071], [0, -0.7071, 0.7071]);
+  const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dt = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const W = Math.ceil(2200 / CELL), H = W, Z = new Float32Array(W * H), F = new Int32Array(W * H);
+  const pr = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const v of views) {
+    const up0 = Math.abs(v[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0];
+    let ux = cr(up0, v); const ul = Math.hypot(...ux); ux = ux.map((x) => x / ul); const uy = cr(v, ux);
+    Z.fill(-Infinity); F.fill(-1);
+    for (let t = sp.i0; t < sp.i0 + sp.in; t += 3) {
+      for (let j = 0; j < 3; j++) { const q = skin.idx[t + j] * 3, p = [P[q], P[q + 1], P[q + 2]]; pr[j][0] = dt(p, ux) / CELL + W / 2; pr[j][1] = dt(p, uy) / CELL + H / 4; pr[j][2] = dt(p, v); }
+      const [p0, p1, p2] = pr;
+      const den = (p1[1] - p2[1]) * (p0[0] - p2[0]) + (p2[0] - p1[0]) * (p0[1] - p2[1]); if (Math.abs(den) < 1e-9) continue;
+      const x0 = Math.max(0, Math.ceil(Math.min(p0[0], p1[0], p2[0]) - 0.5)), x1 = Math.min(W - 1, Math.floor(Math.max(p0[0], p1[0], p2[0]) - 0.5));
+      const y0 = Math.max(0, Math.ceil(Math.min(p0[1], p1[1], p2[1]) - 0.5)), y1 = Math.min(H - 1, Math.floor(Math.max(p0[1], p1[1], p2[1]) - 0.5));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5, py = y + 0.5;
+        const w0 = ((p1[1] - p2[1]) * (px - p2[0]) + (p2[0] - p1[0]) * (py - p2[1])) / den, w1 = ((p2[1] - p0[1]) * (px - p2[0]) + (p0[0] - p2[0]) * (py - p2[1])) / den, w2 = 1 - w0 - w1;
+        if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+        const z = w0 * p0[2] + w1 * p1[2] + w2 * p2[2], k = y * W + x;
+        if (z > Z[k]) { Z[k] = z; F[k] = t; }
+      }
+    }
+    const done = new Set();
+    for (let k = 0; k < W * H; k++) {
+      const t = F[k]; if (t < 0 || done.has(t)) continue; done.add(t);
+      const [a, b, c] = [skin.idx[t], skin.idx[t + 1], skin.idx[t + 2]];
+      const u = [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]], w = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]];
+      let n = cr(u, w); if (dt(n, v) < 0) n = n.map((x) => -x);
+      for (const q of [a, b, c]) { VIS[q * 3] += n[0]; VIS[q * 3 + 1] += n[1]; VIS[q * 3 + 2] += n[2]; seen[q] = 1; }
+    }
+  }
+  let ns = 0; for (let q = 0; q < NV; q++) ns += seen[q];
+  console.log(`外から見える頂点 ${ns}/${NV}`);
+}
 const names = [''], nameId = new Map();
 const idOf = (s) => { if (!nameId.has(s)) { nameId.set(s, names.length); names.push(s); } return nameId.get(s); };
 const main = new Uint16Array(NV), four = new Uint16Array(NV);
 const t0 = Date.now();
 for (let v = 0; v < NV; v++) {
   const p = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]];
-  let n = [N[v * 3], N[v * 3 + 1], N[v * 3 + 2]];
+  const src = seen[v] && Math.hypot(VIS[v * 3], VIS[v * 3 + 1], VIS[v * 3 + 2]) > 0 ? VIS : N;
+  let n = [src[v * 3], src[v * 3 + 1], src[v * 3 + 2]];
   const L = Math.hypot(...n) || 1; n = n.map((x) => x / L);
-  // 皮膚は外向きの法線（BodyParts3D の皮膚は外向きの巻き方。タップでは視線に向けてそろえるので、ほぼ同じになる）
-  const r = classify(ix, p, n);
+  // 見える頂点は、見ている側へ向けた面の法線（タップと同じ）。見えない頂点は、元の頂点の法線で、皮膚の外の骨を外す扱いはしない
+  const r = classify(ix, p, n, src === VIS ? {} : { noOut: true });
   main[v] = idOf(r.name);
   if (r.also) four[v] = idOf(r.also.replace('4区分では ', ''));
   if (v % 10000 === 0) process.stdout.write(`皮膚の頂点 ${v}/${NV}（${((Date.now() - t0) / 1000).toFixed(0)}秒）\n`);

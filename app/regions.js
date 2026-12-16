@@ -58,13 +58,18 @@ export function buildIndex(lm) {
   return { bones, P, PI, by, ribs, lm: lm2 };
 }
 
-function nearestBone(ix, p, filter) {
+// n（外向きの法線）を渡すと、皮膚より外側（法線の向きに OUT_MM より先で、法線から 60°以内）にある骨の点は数えない。
+// 法線が少し乱れた点で、横にある本来の骨まで外さないように、向きの幅を 60°に絞る。
+// 太ももの外側の皮膚の横に垂れた手の指の骨や、腕の内側の横の体幹の骨を拾わないため（v0.16.2）
+const OUT_MM = 8;
+function nearestBone(ix, p, filter, n) {
   const { P, PI } = ix;
   let best = Infinity, bi = -1;
   for (let k = 0; k < PI.length; k++) {
     if (filter && !filter(ix.bones[PI[k]])) continue;
     const dx = P[k * 3] - p[0], dy = P[k * 3 + 1] - p[1], dz = P[k * 3 + 2] - p[2];
     const d = dx * dx + dy * dy + dz * dz;
+    if (n) { const o = dx * n[0] + dy * n[1] + dz * n[2]; if (o > OUT_MM && o * o > 0.25 * d) continue; }
     if (d < best) { best = d; bi = PI[k]; }
   }
   return bi < 0 ? null : { bone: ix.bones[bi], dist: Math.sqrt(best) };
@@ -92,7 +97,9 @@ const R = (o) => ({ name: '', face: '', level: '', note: '', also: '', system: '
 
 // p: 点（mm）、n: 外向きの法線（単位ベクトル）、opts.female: 女性の外形のとき
 export function classify(ix, p, n, opts = {}) {
-  const near = nearestBone(ix, p, (b) => !/tooth|disk/.test(b.base));
+  const flt = (b) => !/tooth|disk/.test(b.base);
+  // opts.noOut: 法線の向きが確かでない点（索引づくりで外から見えない頂点）は、皮膚の外の骨を外す扱いをしない
+  const near = (n && !opts.noOut && nearestBone(ix, p, flt, n)) || nearestBone(ix, p, flt);
   if (!near) return R({ name: '（判定できません）' });
   const b = near.bone;
   const base = b.base;
@@ -342,7 +349,9 @@ export function label(r) {
 }
 
 // 線でなぞった点の判定の並びから表現文を作る
-// 始点は面まで言い（例：左大腿部内側）、途中は部位の大きな名前だけにまとめる（膝蓋部・膝窩・膝部 → 膝部）。
+// 始点・終点・途中とも面まで言う（例：右大腿部外側から右膝部外側を経て右下腿部外側にかけて）。
+// 途中は部位の大きな名前にまとめ（膝蓋部・膝窩・膝部 → 膝部）、その部位を通った点の6割以上が同じ面なら面も付ける。
+// 始点・終点の面も、そこから続く同じ部位の点の多数で決める（縁の1点の法線で面が揺れないように）。
 const FAMILY = [[/(膝蓋部|膝窩|膝部)$/, '膝部'], [/(肘窩|肘頭部|肘部)$/, '肘部'], [/(季肋部|心窩部|臍部|側腹部|下腹部|鼠径部)$/, null]];
 function family(r) {
   const n = r.name.replace(/（[^）]*）/g, '');
@@ -350,21 +359,79 @@ function family(r) {
   return n;
 }
 const clean = (t) => t.replace(/\s*（[^）]*）/g, '').replace(/\s+/g, '');
+// 面の無い名前（膝蓋部・膝窩・肘窩・肘頭部）は、大きな名前にまとめたときの面に読み替える
+const IMPLIED = [[/膝蓋部$/, '前面'], [/膝窩$/, '後面'], [/肘窩$/, '前面'], [/肘頭部$/, '後面']];
+function faceOf(r) {
+  const f = clean(r.face || '');
+  if (f) return f;
+  const n = r.name.replace(/（[^）]*）/g, '');
+  for (const [re, v] of IMPLIED) if (re.test(n)) return v;
+  return '';
+}
+function majority(list, share = 0.6) {
+  const c = {};
+  for (const x of list) c[x] = (c[x] || 0) + 1;
+  let best = '', k = 0;
+  for (const [x, v] of Object.entries(c)) if (v > k) { best = x; k = v; }
+  return k >= list.length * share ? best : null;
+}
+// 手・指の部位（大腿の横に垂れた手に吸われた点を見分けるため）
+const HAND = /(指|手掌部|手背部|手部|手関節部)/;
+const ARM = /(指|手掌部|手背部|手部|手関節部|前腕部|肘)/;
+// 点の並びのつながりを見て、離れた部位へ飛んだ点を除く。
+// ①途中の 1〜2 点だけが、前後と違う部位（前後は同じ部位）なら、前後の部位とみなす
+// ②始点・終点の側の 1〜2 点（全体の1割まで）が手・指で、隣が腕でない部位（大腿など）なら除く
+export function smooth(results) {
+  let r = results.slice();
+  const runs = () => {
+    const out = [];
+    for (let i = 0; i < r.length; i++) {
+      const f = family(r[i]);
+      if (out.length && out[out.length - 1].f === f) out[out.length - 1].n++;
+      else out.push({ f, i, n: 1 });
+    }
+    return out;
+  };
+  let rs = runs();
+  for (let k = 1; k < rs.length - 1; k++) {
+    if (rs[k].n <= 2 && rs[k - 1].f === rs[k + 1].f && rs[k - 1].n + rs[k + 1].n >= 4) {
+      for (let j = rs[k].i; j < rs[k].i + rs[k].n; j++) r[j] = r[rs[k].i - 1];
+    }
+  }
+  rs = runs();
+  const lim = Math.max(2, Math.floor(r.length * 0.1));
+  const stray = (a, b) => a.n <= 2 && a.n <= lim && HAND.test(a.f) && !ARM.test(b.f);
+  if (rs.length >= 2 && stray(rs[rs.length - 1], rs[rs.length - 2])) r = r.slice(0, rs[rs.length - 1].i);
+  if (rs.length >= 2 && stray(rs[0], rs[1])) r = r.slice(rs[0].n);
+  return r.length ? r : results;
+}
 export function phrase(results, lengthMm) {
   if (!results.length) return '';
-  const start = clean(label(results[0]));
+  results = smooth(results);
+  // 端の名前（細かい名前のまま）と、そこから続く同じ名前の点の面の多数
+  const endLabel = (list) => {
+    const nm = list[0].name;
+    const run = [];
+    for (const r of list) { if (r.name !== nm) break; run.push(faceOf(r)); }
+    const f = majority(run, 0.5);
+    return clean(nm) + (f != null && clean(list[0].face || '') ? f : clean(list[0].face || ''));
+  };
+  const start = endLabel(results);
+  const end = endLabel(results.slice().reverse());
   const last = results[results.length - 1];
-  const end = clean(label(last));
   const startFam = family(results[0]), endFam = family(last);
-  const via = [];
+  const via = [], faces = {};
   for (const r of results.slice(1, -1)) {
     const f = family(r);
-    if (f !== startFam && f !== endFam && !via.includes(f)) via.push(f);
+    if (f === startFam || f === endFam) continue;
+    if (!via.includes(f)) via.push(f);
+    (faces[f] ||= []).push(faceOf(r));
   }
+  const viaTxt = via.map((f) => f + (majority(faces[f]) || ''));
   const cm = Math.round(lengthMm / 10);
   const size = cm > 0 ? `（長さ 約${cm}cm）` : '';
   if (startFam === endFam && !via.length) return start === end ? `${start}${size}` : `${start}から${end}にかけて${size}`;
   if (!via.length) return `${start}から${end}にかけて${size}`;
-  if (via.length <= 2) return `${start}から${via.join('・')}を経て${end}にかけて${size}`;
+  if (via.length <= 2) return `${start}から${viaTxt.join('・')}を経て${end}にかけて${size}`;
   return `${start}から${end}にかけて${size}（途中 ${via.length} 部位）`;
 }

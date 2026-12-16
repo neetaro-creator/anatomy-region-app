@@ -1,7 +1,7 @@
 // 部位判定の見返し（node tools/review_regions.mjs）。骨の目印から体の表面に近い点を作り、
 // 期待する名前と比べる。左右（本人の左＝+x）、近位/遠位、内側/外側、関節名（MP/PIP/DIP/IP/MTP）、腹部区分を確かめる。
 import fs from 'node:fs';
-import { buildIndex, classify, label } from '../app/regions.js';
+import { buildIndex, classify, label, phrase } from '../app/regions.js';
 import { reading, setBp3d } from '../app/reading.js';
 const rd = (f) => JSON.parse(fs.readFileSync(new URL('../data/' + f, import.meta.url)));
 setBp3d(rd('yomi_bp3d.json'));
@@ -12,7 +12,7 @@ const add = (a, d, k) => a.map((v, i) => v + d[i] * k);
 const DIR = { front: [0, 0, 1], back: [0, 0, -1], left: [1, 0, 0], right: [-1, 0, 0], up: [0, 1, 0], down: [0, -1, 0] };
 let ok = 0, ng = 0;
 function check(title, p, dir, expect) {
-  const r = classify(ix, p, DIR[dir]);
+  const r = classify(ix, p, Array.isArray(dir) ? dir : DIR[dir]);
   const l = label(r);
   const pass = expect.every((e) => (l + ' ' + r.level + ' ' + r.note + ' ' + r.also).includes(e));
   pass ? ok++ : ng++;
@@ -60,4 +60,38 @@ check('左前胸部', [L.mcl, L.xiphY + 60, B('body of sternum').max[2] - 10], '
 check('右肩甲部', add(mid(B('right scapula')), DIR.back, 20), 'back', ['右肩甲部']);
 check('腰部（左）', [60, (L.rib12 + L.crest) / 2, -120], 'back', ['左腰部']);
 check('後頭部', add(mid(B('occipital bone')), DIR.back, 10), 'back', ['後頭部']);
+// 手のそばの大腿の外側（v0.16.2）。腕を下ろしたモデルでは、小指の先が大腿の外側の皮膚のすぐ横にある。
+// 皮膚の外にある指の骨を拾わず、大腿部外側と出ること。なぞり線は面までそろえて出すこと
+const atY = (b, y) => lerp(b.prox, b.dist, (y - b.prox[1]) / (b.dist[1] - b.prox[1]));
+function checkLine(title, pts, dir, expect) {
+  const res = pts.map((p) => classify(ix, p, Array.isArray(dir) ? dir : DIR[dir]));
+  const ph = phrase(res, 340);
+  const pass = ph.startsWith(expect);
+  pass ? ok++ : ng++;
+  console.log(pass ? 'OK ' : 'NG ', title.padEnd(26), '→', ph, pass ? '' : '  期待: ' + expect);
+}
+for (const [s, side, out, sx] of [['left', '左', 'left', 1], ['right', '右', 'right', -1]]) {
+  const fem = B(`${s} femur`), tib = B(`${s} tibia`), fib = B(`${s} fibula`);
+  const tipY = B(`distal phalanx of ${s} little finger`).dist[1];
+  // 大腿の外側の皮膚（大腿骨の軸から外へ 65mm、前へ 70mm。v0.16.1 で小指と出た実際の皮膚の点 x=±160・z=45 前後）。
+  // 法線は外へ 0.8・前へ 0.6（正面から見た大腿の外側の縁）
+  const thigh = (y) => { const c = atY(fem, y); return [c[0] + sx * 65, y, c[2] + 70]; };
+  const nLat = [sx * 0.8, 0, 0.6];
+  for (const dy of [60, 30, 0, -30]) check(`${side}大腿 外側・指先の横 ${dy >= 0 ? '+' : ''}${dy}`, thigh(tipY + dy), nLat, [`${side}大腿部外側`]);
+  // 大腿の上の方（小指の横）から膝を通って膝の下まで、外側をなぞる
+  const line = [];
+  for (let y = tipY + 60; y > fem.dist[1] + 40; y -= 15) line.push(thigh(y));
+  const knee = lerp(fem.dist, tib.prox, 0.5);
+  for (const dy of [30, 15, 0, -15]) line.push([knee[0] + sx * 55, knee[1] + dy, knee[2] + 10]);
+  for (let y = tib.prox[1] - 40; y > tib.prox[1] - 120; y -= 15) { const c = atY(fib, y); line.push([c[0] + sx * 25, y, c[2] + 5]); }
+  checkLine(`${side}なぞり 大腿外側→膝下`, line, nLat, `${side}大腿部外側から${side}膝部外側を経て${side}下腿部外側にかけて`);
+}
+// 始点だけが手に吸われた並び（つながりで除く）
+{
+  const r = (name, face = '') => ({ name, face, level: '', note: '', also: '', system: '' });
+  const seq = [r('右小指DIP関節部', '掌側'), ...Array(8).fill(r('右大腿部', '外側')), r('右膝部', '外側'), r('右膝部', '外側'), ...Array(4).fill(r('右下腿部', '外側（腓側）'))];
+  const ph = phrase(seq, 340), want = '右大腿部外側から右膝部外側を経て右下腿部外側にかけて';
+  const pass = ph.startsWith(want); pass ? ok++ : ng++;
+  console.log(pass ? 'OK ' : 'NG ', '始点だけ手に飛んだ並び'.padEnd(26), '→', ph, pass ? '' : '  期待: ' + want);
+}
 console.log(`\n合格 ${ok} / ${ok + ng}`);
