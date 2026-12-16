@@ -4,7 +4,7 @@ import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 import { makeIndex, search } from './search.js';
 
-const VERSION = '0.10.0';
+const VERSION = '0.11.0';
 document.getElementById('ver').textContent = VERSION;
 // モデルは約95万面の1つだけ（2026-12-16 に依頼者が決め、軽い版と画質の切り替えは外した）
 localStorage.removeItem('quality'); // v0.5.0 の画質の切り替えで覚えた値は使わない
@@ -52,7 +52,15 @@ const mats = {
   skin: new THREE.MeshStandardMaterial({ color: 0xe0b49a, roughness: 0.75, side: THREE.DoubleSide }),
   bone: new THREE.MeshStandardMaterial({ color: 0xece3cc, roughness: 0.6, side: THREE.DoubleSide }),
   boneGhost: new THREE.MeshStandardMaterial({ color: 0xece3cc, roughness: 0.6, transparent: true, opacity: 0.16, depthWrite: false }),
+  // 足の視点の皮膚：元データの皮膚は足趾が分かれていない（のっぺりした）形なので、半透明にして中の足趾の骨を見せる
+  skinSee: new THREE.MeshStandardMaterial({ color: 0xe0b49a, roughness: 0.75, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.FrontSide }),
 };
+let footSee = false; // 足の視点のあいだ（ほかの視点のボタン・検索で外れる。回しても外れない）
+function applySee() {
+  const on = footSee && LAYERS[layer] === 'skin';
+  groups.skin.children.forEach((m) => (m.material = on ? mats.skinSee : mats.skin));
+  if (LAYERS[layer] === 'skin') groups.bone.visible = on;
+}
 const hl = new THREE.MeshStandardMaterial({ color: 0xffd24a, emissive: 0x7a5a00, roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
 let ix = null;
@@ -118,6 +126,7 @@ function showLayer(i, keepFound = false) {
   if (L === 'muscle') groups.bone.visible = true;
   if (L === 'organ') { groups.bone.visible = true; groups.bone.children.forEach((m) => (m.material = mats.boneGhost)); }
   if (hlMesh) { hlMesh.parent.remove(hlMesh); hlMesh = null; }
+  applySee();
 }
 function pickables() {
   const L = LAYERS[layer];
@@ -138,7 +147,8 @@ function clearMarks() {
 }
 // 点・線は2通りに描く。見えている面の上は黄色。回して体の裏側に回ったところは、薄い水色（線は点線）で透かして出す
 const MARK_FRONT = 0xffe14d, MARK_BACK = 0x6fb8ff;
-const matDotFront = new THREE.MeshBasicMaterial({ color: MARK_FRONT });
+// 黄色も「透明の組」で描く（足の視点の半透明の皮膚や、裏側の水色より後に描いて、色が混ざらないように。不透明度は1のまま）
+const matDotFront = new THREE.MeshBasicMaterial({ color: MARK_FRONT, transparent: true, opacity: 1 });
 const matDotBack = new THREE.MeshBasicMaterial({ color: MARK_BACK, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
 function dot(p) {
   const r = Math.max(4, camera.position.distanceTo(p) / 140);
@@ -352,8 +362,10 @@ function view(v = 'front') {
     const [c, span] = footFrame(footSide);
     target = c;
     d = fitDist(span * 1.1, span * 1.1);
-    viewTag(footSide === 'right' ? '右足（足の甲側）' : '左足（足の甲側）');
+    viewTag((footSide === 'right' ? '右足' : '左足') + '（甲側・骨を透かす）');
   } else footSide = null;
+  footSee = v === 'foot';
+  applySee();
   if (v === 'head') {
     const top = skinGeo ? (skinGeo.computeBoundingBox(), skinGeo.boundingBox.max.y) : 1720;
     target = new THREE.Vector3(0, top - 130, 0);
@@ -418,6 +430,7 @@ function flyTo(center, dir, size) {
   dir.normalize();
   const d = Math.max(220, fitDist(size * 1.6, size * 1.6));
   lastDest = { dir: dir.clone(), target: center.clone(), d };
+  footSee = false; applySee();
   fly = { t0: performance.now(), t1: controls.target.clone(), t2: center.clone(), p1: camera.position.clone(), p2: center.clone().addScaledVector(dir, d) };
   for (const id of ['vFront', 'vBack', 'vHead', 'vHand', 'vFoot']) { $(id).classList.remove('on'); $(id).setAttribute('aria-pressed', false); }
   handSide = null; footSide = null;
