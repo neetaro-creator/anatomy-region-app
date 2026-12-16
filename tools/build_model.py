@@ -187,7 +187,20 @@ def name_of(fid):
             kana = ''
     if ja:
         ja = re.sub(r'\[.*?\]', '', ja.split('|')[0])
+    if fid in SIDE_FIX:
+        en, ja, kana = swap_side(en), swap_side(ja or ''), swap_side(kana or '')
     return cid, en, ja, kana
+
+
+# 元データで左右の名前が逆になっている部品（v0.9.0 の見返しで、部品の位置と名前の左右を全部比べて見つけた）。
+# 本人の右（x が負）にあるのに Left、左にあるのに Right と名付けられている。名前の左右だけを入れ替える
+SIDE_FIX = {'FJ1469', 'FJ1469M',  # 短母指屈筋（Left flexor pollicis brevis が右手に、Right が左手にある）
+            'FJ2742', 'FJ2754'}   # 中咽頭収縮筋（Right が左側に、Left が右側にある）
+
+
+def swap_side(t):
+    tr = {'Left': 'Right', 'Right': 'Left', 'left': 'right', 'right': 'left', '左': '右', '右': '左', 'ひだり': 'みぎ', 'みぎ': 'ひだり'}
+    return re.sub('Left|Right|left|right|左|右|ひだり|みぎ', lambda m: tr[m.group(0)], t)
 
 
 # ---- 層の振り分け ----

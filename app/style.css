@@ -36,3 +36,18 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 #viewTag { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); font-size: 14px; font-weight: 700; color: #fff; background: rgba(16,21,27,.75); border: 1px solid #5d9bd5; border-radius: 6px; padding: 3px 10px; pointer-events: none; }
 #credit { position: absolute; right: 6px; bottom: 4px; font-size: 11px; color: #9fb0c2; pointer-events: none; }
 button, input { touch-action: manipulation; }
+
+/* 名称検索（右上のボタンと、上に開く候補の一覧） */
+#sBtn { position: absolute; right: 8px; top: 8px; z-index: 3; background: rgba(26,33,41,.9); color: #fff; border: 1px solid #5d9bd5; border-radius: 8px; padding: 8px 14px; font-size: 15px; font-weight: 700; }
+#sBtn[aria-expanded="true"] { background: #3d6b99; }
+#search { position: absolute; left: 6px; right: 6px; top: 52px; z-index: 4; background: rgba(20,26,33,.97); border: 1px solid #5d9bd5; border-radius: 10px; padding: 8px; max-height: calc(100% - 60px); display: flex; flex-direction: column; -webkit-user-select: text; user-select: text; }
+.sbar { display: flex; gap: 6px; }
+#sq { flex: 1; min-width: 0; font-size: 16px; padding: 8px 10px; border-radius: 8px; border: 1px solid #4a5a6c; background: #0e1318; color: #fff; }
+.sbar .plain { flex: 0 0 auto; }
+#sList { list-style: none; margin: 6px 0 0; padding: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+#sList li.msg { font-size: 13px; color: #9fb0c2; padding: 6px 4px; line-height: 1.5; }
+#sList button { display: grid; grid-template-columns: 1fr auto; width: 100%; text-align: left; background: none; color: #fff; border: 0; border-bottom: 1px solid #2c3845; padding: 8px 4px; }
+#sList button:active { background: #2a3a4c; }
+#sList .sn { font-size: 16px; font-weight: 700; }
+#sList .sk { font-size: 12px; color: #9fd0ff; border: 1px solid #3d6b99; border-radius: 5px; padding: 1px 6px; align-self: center; }
+#sList .sy { grid-column: 1 / -1; font-size: 13px; color: #ffe9a8; }

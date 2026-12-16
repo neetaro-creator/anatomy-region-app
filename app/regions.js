@@ -134,7 +134,7 @@ export function classify(ix, p, n, opts = {}) {
   }
   if ((m = base.match(/^(\w+) metatarsal bone$/))) {
     const k = ORDW[m[1]];
-    if (t > 0.82) return R({ name: `${S}${['', '母趾', '第2趾', '第3趾', '第4趾', '第5趾'][k]}MTP関節部`, face: toeFace(n, s), note: '中足趾節関節', system: 'joint' });
+    if (t > 0.82) return R({ name: `${S}${['', '母趾', '第2趾', '第3趾', '第4趾', '第5趾（小趾）'][k]}MTP関節部`, face: toeFace(n, s), note: '中足趾節関節', system: 'joint' });
     return R({ name: footName(S, n, s), face: footEdge(n, s), note: `${ORD[k]}中足骨の上（中足部）` });
   }
   if (/^(talus)$/.test(base)) return ankle(S, n, s);
