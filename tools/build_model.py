@@ -168,7 +168,8 @@ def name_of(fid):
     cid = h.get('Concept ID', '')
     en = h.get('English name', '')
     if not cid and ISA[fid]:  # 見出しが空のファイルは、いちばん狭い概念の名前を使う
-        cid = min(ISA[fid], key=lambda c: CCOUNT[c])
+        # 同じ広さの概念が並んだときは、日本語名のあるもの → 番号の順で選ぶ（実行のたびに名前が変わらないように。v0.12.0）
+        cid = min(ISA[fid], key=lambda c: (CCOUNT[c], c not in JA, c))
         en = CNAME[cid]
         en = en[:1].upper() + en[1:]
     ja, kana = JA.get(cid, (None, None))
@@ -391,8 +392,120 @@ def straighten_bone(fid, v):
         return v @ R.T + t
     return v
 
+
+# ---- 足趾のあいだに切れ込みを入れる（v0.12.0、依頼者「指が、分かれてればそれで良い」） ----
+# 元データの皮膚は、足趾が分かれていない（手袋のミトンのような）形。足趾ごとに、骨の軸
+# （基節骨の根もと → 関節 → 末節骨の先）を芯にする。
+# 皮膚の点を、いちばん近い足趾の軸を芯にした「横・縦」に分け、となりの足趾との境目に近い点ほど
+# ① 横は境目から TOE_GAP だけ離し、② 縦は芯の高さへ寄せる（境目でいっぱいに）。外側の縁（となりが無い側）と、
+# 足趾の真上・真下の点は動かさないので、背側・底側のふくらみは元のまま、足趾のあいだに V 字の切れ込みができる。
+# 水かき（趾間）の位置に合わせ、基節骨の長さの 5% から 45% のあいだで、効き目を 0 から 1 へなめらかに上げる。
+TOES = ['母趾', '第2趾', '第3趾', '第4趾', '第5趾（小趾）']
+TOE_GAP = 2.6  # mm。となりの足趾とのすき間の半分
+
+
+def foot_axis(v):
+    c = v.mean(axis=0)
+    u, sv_, vt = np.linalg.svd(v - c, full_matrices=False)
+    ax = vt[0]
+    t = (v - c) @ ax
+    a, b = c + ax * t.min(), c + ax * t.max()
+    return (a, b) if a[2] < b[2] else (b, a)  # 後ろ（近位）→ 前（遠位）
+
+
+def poly_closest(p, P):
+    """点 p（n×3）に、折れ線 P のいちばん近い点 q・根もとからの長さ s・向き u を返す。"""
+    best = np.full(len(p), np.inf)
+    q = np.zeros_like(p); s = np.zeros(len(p)); u = np.zeros_like(p)
+    acc = 0.0
+    for i in range(len(P) - 1):
+        a, b = P[i], P[i + 1]
+        ab = b - a; L = np.linalg.norm(ab)
+        t = np.clip(((p - a) @ ab) / (L * L), 0, 1)
+        qq = a + t[:, None] * ab
+        d = np.linalg.norm(p - qq, axis=1)
+        m = d < best
+        best[m] = d[m]; q[m] = qq[m]; s[m] = acc + t[m] * L; u[m] = ab / L
+        acc += L
+    return q, s, u, best
+
+
+TOE_AX = {}
+for side in ('右', '左'):
+    lines = []
+    for k, toe in enumerate(TOES):
+        names = [toe + '基節骨'] + ([] if k == 0 else [toe + '中節骨']) + [toe + '末節骨']
+        fids = [JA2FID.get(side + n) for n in names]
+        if None in fids:
+            print('toe: 見つからない', side, toe, fids)
+            lines = None
+            break
+        ends = [foot_axis(load_obj(fid)[0]) for fid in fids]
+        P = [ends[0][0]] + [(ends[i][1] + ends[i + 1][0]) / 2 for i in range(len(ends) - 1)] + [ends[-1][1]]
+        lines.append((np.array(P), float(np.linalg.norm(ends[0][1] - ends[0][0]))))
+    if lines:
+        TOE_AX[side] = lines
+
+
+def separate_toes(v, f, smooth_iter=3):
+    out = v.copy()
+    UPW = np.array([0.0, 1.0, 0.0])
+    for side, lines in TOE_AX.items():
+        res = [poly_closest(v, P) for P, _ in lines]
+        D = np.stack([r[3] for r in res], axis=1)
+        cand = np.where(D.min(axis=1) < 20)[0]
+        nearest = D[cand].argmin(axis=1)
+        moved = 0
+        for i, (P, lprox) in enumerate(lines):
+            m = cand[nearest == i]
+            if not len(m):
+                continue
+            p = v[m]; q, s, u = res[i][0][m], res[i][1][m], res[i][2][m]
+            up = UPW - (u @ UPW)[:, None] * u
+            up /= np.linalg.norm(up, axis=1, keepdims=True)
+            L = np.cross(u, up)
+            o = p - q
+            al = (o * u).sum(1); lat = (o * L).sum(1); ver = (o * up).sum(1)
+            Hpos = np.full(len(m), np.inf); Hneg = np.full(len(m), np.inf)  # となりの足趾の軸までの距離の半分
+            for j in (i - 1, i + 1):
+                if 0 <= j < len(lines):
+                    qj = poly_closest(q, lines[j][0])[0]
+                    dv = qj - q
+                    hh = np.linalg.norm(dv, axis=1) / 2
+                    pos = (dv * L).sum(1) >= 0
+                    Hpos[pos] = np.minimum(Hpos[pos], hh[pos]); Hneg[~pos] = np.minimum(Hneg[~pos], hh[~pos])
+            H = np.where(lat >= 0, Hpos, Hneg)
+            c = np.abs(lat) / H  # となりとの境目に近いほど 1（外側の縁は 0）
+            g = np.clip((c - 0.3) / 0.45, 0, 1); g = g * g * (3 - 2 * g)
+            x = np.clip((s - 0.05 * lprox) / (0.4 * lprox), 0, 1)
+            w = x * x * (3 - 2 * x)  # 水かきのあたりから先で効かせる
+            lat2 = np.sign(lat) * np.minimum(np.abs(lat), np.maximum(H - TOE_GAP, 2.5))  # 横は、境目からすき間のぶん離す
+            ver2 = ver * (1 - 1.0 * g)  # 境目に近い点は、足趾の芯の高さまで下げる・上げる（切れ込みの深さ）
+            lat3 = lat + w * (lat2 - lat); ver3 = ver + w * (ver2 - ver)
+            out[m] = q + u * al[:, None] + L * lat3[:, None] + up * ver3[:, None]
+            k = np.where((np.abs(lat3 - lat) + np.abs(ver3 - ver)) > 0.05, 0.0, 1.0)
+            moved += int((k < 0.999).sum())
+        print('toe', side, '動かした皮膚の点', moved)
+    # 動かした量を、となりの点との平均でならす（境目で隣の点が別の足趾へ分かれるときの、とげ・ひだを減らす）。
+    # 動かさない点（足趾から離れた点）は 0 のまま固定する
+    import scipy.sparse as sp
+    disp = out - v
+    region = np.zeros(len(v), bool)
+    for side, lines in TOE_AX.items():
+        D = np.stack([poly_closest(v, P)[3] for P, _ in lines], axis=1)
+        region |= D.min(axis=1) < 22
+    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    A = sp.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(v), len(v))).tocsr()
+    A = ((A + A.T) > 0).astype(np.float64)
+    deg = np.asarray(A.sum(axis=1)).ravel()
+    deg[deg == 0] = 1
+    for _ in range(smooth_iter):
+        avg = (A @ disp) / deg[:, None]
+        disp = np.where(region[:, None], 0.5 * disp + 0.5 * avg, 0.0)
+    return v + disp
+
 # 皮膚
-v, f = simplify(straighten_soft(sv), sf, int(70000 * SCALE))
+v, f = simplify(separate_toes(straighten_soft(sv), sf), sf, int(70000 * SCALE))
 write_layer('skin', [({'id': SKIN_ID, 'fma': 'FMA7163', 'en': 'skin', 'ja': '皮膚', 'kana': 'ひふ'}, v, f)])
 
 
