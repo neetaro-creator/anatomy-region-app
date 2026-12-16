@@ -4,7 +4,7 @@ import { buildIndex, classify, label, phrase } from './regions.js';
 import { reading, setBp3d } from './reading.js';
 import { makeIndex, search } from './search.js';
 
-const VERSION = '0.16.0';
+const VERSION = '0.16.1';
 document.getElementById('ver').textContent = VERSION;
 // モデルは約95万面の1つだけ（2026-12-16 に依頼者が決め、軽い版と画質の切り替えは外した）
 localStorage.removeItem('quality'); // v0.5.0 の画質の切り替えで覚えた値は使わない
@@ -567,6 +567,14 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+}
+// 結果の欄：高さは決めてあり、長い結果は欄の中でスクロールする。新しい結果が出たら先頭に戻し、続きがあるときは「続きがあります」を出す
+{
+  const box = $('result'), more = $('rmore');
+  const upd = () => { more.hidden = box.scrollTop + box.clientHeight >= box.scrollHeight - 2; };
+  new MutationObserver(() => { box.scrollTop = 0; more.hidden = true; upd(); }).observe(box, { childList: true, subtree: true, characterData: true });
+  box.addEventListener('scroll', upd, { passive: true });
+  window.addEventListener('resize', upd);
 }
 window.addEventListener('resize', resize);
 resize();
